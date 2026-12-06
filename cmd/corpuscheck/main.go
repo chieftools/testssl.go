@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/rating"
 	"github.com/chieftools/testssl.go/internal/report"
+	"github.com/chieftools/testssl.go/internal/serverdefaults"
 	"github.com/chieftools/testssl.go/internal/vulns"
 )
 
@@ -30,11 +32,11 @@ func main() {
 	dir := flag.String("dir", "", "directory with testssl.sh JSON reports (*.json, may be gzipped)")
 	version := flag.String("version", "3.3dev", "only reports of this testssl.sh version")
 	since := flag.String("since", "", "only reports started at or after this date (2006-01-02), to leave out reports of an older 3.3dev")
-	section := flag.String("section", "rating", "section to check (rating, ciphers, fs, clientsim, vulns)")
+	section := flag.String("section", "rating", "section to check (rating, ciphers, fs, serverdefaults, clientsim, vulns)")
 	examples := flag.Int("examples", 3, "examples to show per mismatching ID")
 	groups := flag.String("groups", "keyshare", "clientsim: how servers pick the group (keyshare, supported)")
 	flag.Parse()
-	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "fs" && *section != "clientsim" && *section != "vulns") {
+	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "fs" && *section != "serverdefaults" && *section != "clientsim" && *section != "vulns") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -57,6 +59,7 @@ func main() {
 		}
 		for i := range rep.Results {
 			sr := &rep.Results[i]
+			oracle.Upgrade(sr)
 			want := sr.Sections["rating"]
 			if len(want) == 0 {
 				continue
@@ -107,6 +110,18 @@ func main() {
 				if ids(want) != ids(got) {
 					mismatch["(order)"]++
 				}
+			} else if *section == "serverdefaults" {
+				want = sr.Sections["serverDefaults"]
+				if len(want) == 0 {
+					continue
+				}
+				got = serverdefaults.Findings(m, certChief)
+				if ids(want) != ids(got) {
+					mismatch["(order)"]++
+					if len(shown["(order)"]) < *examples {
+						shown["(order)"] = append(shown["(order)"], fmt.Sprintf("%s %s: got %s", filepath.Base(file), sr.IP, ids(got)))
+					}
+				}
 			} else if *section == "ciphers" {
 				want = sr.Sections["ciphers"]
 				if len(want) == 0 {
@@ -141,9 +156,10 @@ func main() {
 				continue
 			}
 			for id, d := range diffs {
-				mismatch[id]++
-				if len(shown[id]) < *examples {
-					shown[id] = append(shown[id], fmt.Sprintf("%s %s: %s", filepath.Base(file), sr.IP, d))
+				key := numbered.ReplaceAllString(hostCert.ReplaceAllString(id, ""), " <#n>")
+				mismatch[key]++
+				if len(shown[key]) < *examples {
+					shown[key] = append(shown[key], fmt.Sprintf("%s %s: %s %s", filepath.Base(file), sr.IP, id, d))
 				}
 			}
 		}
@@ -280,3 +296,11 @@ func startedSince(start, date string) bool {
 	sec, err := strconv.ParseInt(start, 10, 64)
 	return err == nil && sec >= t.Unix()
 }
+
+// certChief are the options Cert Chief runs testssl.sh with (DAYS2WARN1=14 DAYS2WARN2=7).
+var certChief = serverdefaults.Options{DaysWarn1: 14, DaysWarn2: 7, DaysValidShortLived: 10}
+
+var (
+	hostCert = regexp.MustCompile(` <hostCert#\d+>`)
+	numbered = regexp.MustCompile(` <#\d+>`)
+)

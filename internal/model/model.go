@@ -5,7 +5,10 @@
 // makes when several sections need the same fact.
 package model
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Protocol is an SSL/TLS protocol version.
 type Protocol int
@@ -113,6 +116,30 @@ type Cert struct {
 
 	// FingerprintSHA256 as testssl.sh writes it in cert_fingerprintSHA256 (upper case hex).
 	FingerprintSHA256 string
+
+	// DER is the certificate, Intermediates the certificates the server sent after it, in the order sent.
+	DER           []byte
+	Intermediates [][]byte
+	// NoSNI: the server sent this certificate only to a ClientHello without SNI.
+	NoSNI bool
+	// Staple is the stapled OCSP response: "" when none was sent, "successful", or "error: <status>" when the
+	// responder's status wasn't successful ("error: unauthorized"). StapleRevoked is testssl.sh's verdict on
+	// a successful response (cert_ocspRevoked).
+	Staple        string
+	StapleRevoked *Verdict
+	// CTSource is where SCTs were found other than in the certificate: "OCSP extension" or "TLS extension",
+	// "" for nowhere.
+	CTSource string
+}
+
+// Identity is what testssl.sh reads from a certificate to match it against the host name.
+type Identity struct {
+	// CNs are the subject's common names, in order.
+	CNs []string
+	// DNSNames and IPs are the subject alternative names of type DNS and IP address, in order, written the
+	// way OpenSSL prints them.
+	DNSNames []string
+	IPs      []string
 }
 
 // TrustIssue is a chain of trust problem.
@@ -182,6 +209,26 @@ type Server struct {
 	// Extensions are the TLS extensions the server sent in any handshake, named as testssl.sh does
 	// ("session ticket/#35"), sorted by number.
 	Extensions []string
+
+	// Hostname is the name certificates are matched against (testssl.sh's NODE), ScanTime when the
+	// certificates were checked (for expiry).
+	Hostname string
+	ScanTime time.Time
+
+	// SessionTicket: the server issued a session ticket, with a lifetime hint of TicketLifetime seconds.
+	SessionTicket  bool
+	TicketLifetime int
+	// SessionIDs: the server issues session IDs (testssl.sh's NO_SSL_SESSIONID is false).
+	SessionIDs bool
+	// CertCompression are the TLS 1.3 certificate compression methods as testssl.sh writes them
+	// ("0002/Brotli", "none"), "" when the probe failed.
+	CertCompression string
+	// ClientAuth is "none", "optional" or "required"; ClientAuthCAs the CA names the server sent with its
+	// request, or "empty".
+	ClientAuth    string
+	ClientAuthCAs []string
+	// NoSNICert identifies the certificate the server sends without SNI, nil when that handshake failed.
+	NoSNICert *Identity
 
 	// HTTPHeaders: the HTTP response headers could be fetched. HTTPServer is the Server header line
 	// ("Server: nginx"), empty when there was none.

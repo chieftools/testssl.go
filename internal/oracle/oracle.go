@@ -133,10 +133,6 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 					}
 				}
 			}
-		case "cert_trust":
-			if strings.HasPrefix(f.Finding, "certificate does not match supplied URI") {
-				cert(n).NameMismatch = true
-			}
 		case "cert_expirationStatus":
 			if f.Finding == "expired" {
 				cert(n).Expired = true
@@ -147,11 +143,39 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 			}
 		case "cert_fingerprintSHA256":
 			cert(n).FingerprintSHA256 = f.Finding
-		case "cert_crlRevoked", "cert_ocspRevoked":
-			c := cert(n)
-			if f.Finding == "revoked" {
-				c.Revoked = true
+		case "cert":
+			cert(n).DER = derFromOneLine(f.Finding)
+		case "cert_trust":
+			// a certificate got without SNI has no "(... w/o SNI)" or "(SNI mandatory)" remark
+			cert(n).NoSNI = !strings.HasSuffix(f.Finding, ")")
+		case "OCSP_stapling":
+			switch {
+			case f.Finding == "offered":
+				cert(n).Staple = "successful"
+			case strings.HasPrefix(f.Finding, "stapled OCSP response contained an error response from OCSP responder: "):
+				cert(n).Staple = "error: " + strings.TrimPrefix(f.Finding, "stapled OCSP response contained an error response from OCSP responder: ")
 			}
+		case "cert_ocspRevoked":
+			cert(n).StapleRevoked = &model.Verdict{Severity: f.Severity, Finding: f.Finding}
+		case "certificate_transparency":
+			if src := strings.TrimSuffix(strings.TrimPrefix(f.Finding, "yes ("), ")"); src != f.Finding && src != "certificate extension" {
+				cert(n).CTSource = src
+			}
+		case "cert_crlRevoked":
+			if f.Finding == "revoked" {
+				cert(n).Revoked = true
+			}
+		default:
+			if strings.HasPrefix(id, "intermediate_cert <#") {
+				c := cert(n)
+				c.Intermediates = append(c.Intermediates, derFromOneLine(f.Finding))
+			}
+		}
+		if id == "cert_trust" && strings.HasPrefix(f.Finding, "certificate does not match supplied URI") {
+			cert(n).NameMismatch = true
+		}
+		if id == "cert_ocspRevoked" && f.Finding == "revoked" {
+			cert(n).Revoked = true
 		}
 	}
 	for _, n := range order {
@@ -160,6 +184,7 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 	if f, ok := sr.Get("serverDefaults", "clientAuth"); ok && f.Finding == "required" {
 		s.ClientAuthRequired = true
 	}
+	readServerDefaults(s, sr)
 	if f, ok := sr.Get("serverDefaults", "TLS_extensions"); ok && f.Finding != "(none)" {
 		for _, e := range strings.Split(f.Finding, "' '") {
 			if e = strings.Trim(e, "' "); e != "" {
@@ -177,7 +202,9 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 
 	// Verdicts of the checks that need their own connection. The vulns package only reads them for the
 	// servers it decides need the probe, so the decision itself is still tested.
-	s.Probes = map[string]model.Verdict{}
+	if s.Probes == nil {
+		s.Probes = map[string]model.Verdict{}
+	}
 	for _, id := range []string{"heartbleed", "CCS", "ticketbleed", "opossum", "ROBOT", "secure_renego",
 		"secure_client_renego", "CRIME_TLS", "BREACH", "fallback_SCSV", "winshock"} {
 		if f, ok := sr.Get("vulnerabilities", id); ok {

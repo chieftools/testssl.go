@@ -38,7 +38,9 @@ type ScanResult struct {
 	Port       string
 	RDNS       string
 	Service    string
-	Sections   map[string][]Finding
+	// StartTime is the report's startTime (Unix seconds), copied to each result: the time the run began.
+	StartTime string
+	Sections  map[string][]Finding
 }
 
 // Report is a whole report file.
@@ -104,7 +106,7 @@ func Decode(b []byte) (*Report, error) {
 			}
 			continue
 		}
-		sr := ScanResult{Sections: map[string][]Finding{}}
+		sr := ScanResult{StartTime: raw.StartTime, Sections: map[string][]Finding{}}
 		for key, val := range fields {
 			var s string
 			switch key {

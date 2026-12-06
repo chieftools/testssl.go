@@ -21,6 +21,7 @@ compares only reports from after the last upstream change that matters here (e86
 | Rating section (`-section rating`) | 2,375 of 2,379 (99.83%) | 1,058 of 1,059 (99.91%) |
 | Cipher categories (`-section ciphers`) | 2,379 of 2,379 (100%) | 1,059 of 1,059 (100%) |
 | Forward secrecy (`-section fs`) | 2,197 of 2,379 (92.35%) | 1,053 of 1,059 (99.43%) |
+| Server defaults (`-section serverdefaults`) | 1,059 of 2,379 (44.5%), 2,364 (99.37%) without two older-version changes | 1,055 of 1,059 (99.62%) |
 | Vulnerabilities section (`-section vulns`) | 2,369 of 2,379 (99.58%) | 1,057 of 1,059 (99.81%) |
 | Client simulations, per client (`-section clientsim`) | 76,637 of 78,507 (97.6%) | |
 
@@ -34,6 +35,25 @@ Forward secrecy: before upstream commit e86b7844 (2026-12-03) testssl.sh left ou
 reports. The rest, and the 6 differences since 2026-12-04: TLS 1.3 detection that failed in testssl.sh
 ("TLS1_3: unexpected results", the FS check then still finds TLS 1.3 ciphers), load balancers whose
 backends answer the cipher enumeration and the FS check differently, and the broken scan from above.
+
+Server defaults: older 3.3dev commits had no `TLS_misses_extension_23` (added in 52ffa956) and still ran
+the CAA lookup (`DNS_CAArecord` "check skipped as instructed", since Cert Chief passes `--nodns none`); the
+lookup has been dead since e0c0a665, see docs/PLAN.md. Those two account for 1,305 of the 1,320 differences
+over all reports. The other 15: 7 broken scans that are off in other sections too (OCSP stapling that
+testssl.sh itself calls "not sure what's going on here", no early_data finding), 4 servers with failed TLS
+1.3 detection in testssl.sh (certificate compression probed although TLS 1.3 counted as not offered), 2
+expiry counts a day apart (testssl.go takes the report's start time as "now"), 1 Java store older than
+upstream's (the CA stores change too) and 1 scan problem whose cause the report doesn't show. The history
+sample matches on 296 of 297 scans apart from the two older-version changes.
+
+Some texts changed in testssl.sh without findings being added or dropped: "extended master secret" became
+"extended main secret" (bbee7f08, RFC 9846), the certificate PEM was escaped twice between 45b12961 and
+ecd4e791, and the wildcard ID was `cert_trust <hostCert#N>_wildcard` before 36e5d3df. `oracle.Upgrade`
+rewrites old reports to the current texts before comparing (`internal/oracle/drift.go`).
+
+The report doesn't contain the certificate the server sends without SNI, only its CN and what cert_trust
+says about it. The oracle makes up its names to fit that evidence (`noSNICert`); the probe engine will
+measure them.
 
 The 10 vulnerability differences: 8 reports of TLS 1.3-only servers were made by a 3.3dev from before
 upstream commit 5b2a36cc, which wrote other texts for them; 2 are scans that failed half way (no certificate

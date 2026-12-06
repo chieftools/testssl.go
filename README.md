@@ -5,8 +5,8 @@ the same JSON report as testssl.sh 3.3dev while using as few connections and as 
 static binary in which the network, not the CPU, is the bottleneck.
 
 **Status:** groundwork. There is no scanner yet. What exists is the report format, the testssl.sh data files,
-the server model, ports of the rating, the cipher categories, forward secrecy and the vulnerability checks, a
-predictor for the client simulations, and the tooling that checks all of it against real testssl.sh reports.
+the server model, ports of the rating, the cipher categories, forward secrecy, the server defaults (session
+handling and certificates) and the vulnerability checks, a predictor for the client simulations, and the tooling that checks all of it against real testssl.sh reports.
 
 ## How it works
 
@@ -44,9 +44,10 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/rating` | the rating section, port of `run_rating` and the grade caps |
 | `internal/cipherlists` | the cipher categories section (`cipherlist_*`), port of `run_cipherlists` |
 | `internal/fs` | the forward secrecy section (`FS*`, `DH_groups`), port of `run_fs`'s reporting |
+| `internal/serverdefaults` | the server defaults section: session handling, client auth, and everything `certificate_info` says about each certificate, chain of trust included |
 | `internal/vulns` | the vulnerabilities section, and which of its checks need a probe |
 | `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, negotiation prediction |
-| `internal/oracle` | test tooling: rebuild a model from a testssl.sh report |
+| `internal/oracle` | test tooling: rebuild a model from a testssl.sh report, and upgrade old reports to current texts (`drift.go`) |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |
 | `cmd/genlists` | generate Go from the cipher lists in `upstream/testssl.sh` |
 
@@ -58,6 +59,7 @@ TESTSSL_CORPUS=/path/to/reports go test ./internal/... -run Corpus -v
 go run ./cmd/corpuscheck -dir /path/to/reports -section rating
 go run ./cmd/corpuscheck -dir /path/to/reports -section ciphers
 go run ./cmd/corpuscheck -dir /path/to/reports -section fs -since 2026-12-04
+go run ./cmd/corpuscheck -dir /path/to/reports -section serverdefaults -since 2026-12-04
 go run ./cmd/corpuscheck -dir /path/to/reports -section vulns
 go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
 ```
