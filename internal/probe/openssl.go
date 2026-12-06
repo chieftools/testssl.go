@@ -1,10 +1,13 @@
 package probe
 
 import (
+	"crypto/hmac"
 	_ "embed"
+	"encoding/binary"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // testssl.sh offers the cipher suites its OpenSSL supports with `openssl s_client`, and only the others
@@ -116,6 +119,81 @@ type OpenSSLHello struct {
 	// Complete: finish a TLS 1.3 handshake as s_client does and wait for a session ticket as testssl.sh
 	// does (hold_stdin, at most 2 s).
 	Complete bool
+	// NoTicket: -no_ticket, no session_ticket extension.
+	NoTicket bool
+	// SessionID and TicketData resume a session of TLS 1.2 or lower (-sess_in).
+	SessionID, TicketData []byte
+	// PSK resumes a TLS 1.3 session (-sess_in); EarlyData is sent as early data with it (-early_data).
+	PSK       *Ticket
+	EarlyData []byte
+}
+
+func (h OpenSSLHello) offeredPSK() []byte {
+	if h.PSK == nil {
+		return nil
+	}
+	return h.PSK.psk
+}
+
+// second is s_client's hello after a HelloRetryRequest when it offers a PSK: the new key share, no
+// early_data, the cookie before pre_shared_key (which stays last), and the binder over the new transcript
+// (prefix: the message_hash of the first hello and the HelloRetryRequest).
+func (h OpenSSLHello) second(first []byte, group uint16, cookie, prefix []byte) ([]byte, error) {
+	rec, err := secondHello(first, group, nil)
+	if err != nil || h.PSK == nil {
+		return rec, err
+	}
+	body := rec[9:]
+	p := 2 + 32
+	p += 1 + int(body[p])
+	p += 2 + int(binary.BigEndian.Uint16(body[p:]))
+	p += 1 + int(body[p])
+	head, exts := body[:p], body[p+2:]
+	var out []byte
+	for len(exts) >= 4 {
+		t := binary.BigEndian.Uint16(exts)
+		n := int(binary.BigEndian.Uint16(exts[2:]))
+		switch t {
+		case 0x002a:
+		case 0x0029:
+			out = append(append(out, cookie...), exts[:4+n]...)
+		default:
+			out = append(out, exts[:4+n]...)
+		}
+		exts = exts[4+n:]
+	}
+	nb := append(append(append([]byte{}, head...), u16(len(out))...), out...)
+	msg := append([]byte{0x01, 0, byte(len(nb) >> 8), byte(len(nb))}, nb...)
+	h.bind(msg, prefix)
+	return append([]byte{0x16, 0x03, 0x03, byte(len(msg) >> 8), byte(len(msg))}, msg...), nil
+}
+
+// bind fills in the binder at the end of a hello with pre_shared_key: the Finished MAC of the transcript up
+// to the hello without the binders (RFC 8446 4.2.11.2); prefix is what precedes the hello.
+func (h OpenSSLHello) bind(msg, prefix []byte) {
+	t := h.PSK
+	s := &schedule{suite: t.suite, h: suiteHash(t.suite)}
+	size := s.h().Size()
+	binderKey := expandLabel(s.h, earlySecret(s.h, t.psk), "res binder", s.sum(nil), size)
+	mac := hmac.New(s.h, expandLabel(s.h, binderKey, "finished", nil, size))
+	mac.Write(s.sum(append(append([]byte{}, prefix...), msg[:len(msg)-2-1-size]...)))
+	copy(msg[len(msg)-size:], mac.Sum(nil))
+}
+
+// early is what s_client sends after the hello when it resumes with early data: a ChangeCipherSpec and the
+// data in a record protected with the client_early_traffic_secret. ch is the ClientHello message.
+func (h OpenSSLHello) early(ch []byte) []byte {
+	if h.PSK == nil || h.EarlyData == nil || h.PSK.MaxEarlyData == 0 {
+		return nil
+	}
+	t := h.PSK
+	s := &schedule{suite: t.suite, h: suiteHash(t.suite)}
+	secret := expandLabel(s.h, earlySecret(s.h, t.psk), "c e traffic", s.sum(ch), s.h().Size())
+	keys, err := s.trafficKeys(secret)
+	if err != nil {
+		return nil
+	}
+	return append([]byte{0x14, 0x03, 0x03, 0x00, 0x01, 0x01}, keys.seal(0x17, h.EarlyData)...)
 }
 
 func (h OpenSSLHello) decrypts() bool  { return h.Decrypt || h.Complete }
@@ -185,7 +263,9 @@ func (h OpenSSLHello) Record() []byte {
 		exts = append(exts, extension(0x000b, []byte{0x03, 0x00, 0x01, 0x02})...)
 		exts = append(exts, extension(0x000a, list16(groups))...)
 	}
-	exts = append(exts, extension(0x0023, nil)...) // session_ticket
+	if !h.NoTicket {
+		exts = append(exts, extension(0x0023, h.TicketData)...) // session_ticket
+	}
 	if h.Status {
 		exts = append(exts, extension(0x0005, []byte{1, 0, 0, 0, 0})...)
 	}
@@ -214,6 +294,21 @@ func (h OpenSSLHello) Record() []byte {
 		exts = append(exts, extension(0x002b, append([]byte{byte(len(versions))}, versions...))...)
 		exts = append(exts, extension(0x002d, []byte{0x01, 0x01})...)
 		exts = append(exts, extension(0x0033, keyShares(shares, nil))...)
+		if h.PSK != nil && h.EarlyData != nil && h.PSK.MaxEarlyData > 0 {
+			exts = append(exts, extension(0x002a, nil)...)
+		}
+	}
+	var binderLen int
+	if h.PSK != nil && max == VersionTLS13 {
+		// pre_shared_key, last: one identity and its binder, filled in below
+		t := h.PSK
+		age := uint32(time.Since(t.received).Milliseconds()) + t.AgeAdd
+		id := append(append(u16(len(t.Label)), t.Label...), byte(age>>24), byte(age>>16), byte(age>>8), byte(age))
+		binderLen = suiteHash(t.suite)().Size()
+		body := append(u16(len(id)), id...)
+		body = append(append(body, u16(1+binderLen)...), byte(binderLen))
+		body = append(body, make([]byte, binderLen)...)
+		exts = append(exts, extension(0x0029, body)...)
 	}
 
 	legacy := max
@@ -224,11 +319,14 @@ func (h OpenSSLHello) Record() []byte {
 	if max == VersionTLS13 {
 		body = append(append(body, byte(len(helloSessionID))), helloSessionID...)
 	} else {
-		body = append(body, 0)
+		body = append(append(body, byte(len(h.SessionID))), h.SessionID...)
 	}
 	body = append(body, list16(suites)...)
 	body = append(body, 0x01, 0x00)
 	body = append(append(body, u16(len(exts))...), exts...)
 	msg := append([]byte{0x01, 0, byte(len(body) >> 8), byte(len(body))}, body...)
+	if binderLen > 0 {
+		h.bind(msg, nil)
+	}
 	return append([]byte{0x16, 0x03, 0x01, byte(len(msg) >> 8), byte(len(msg))}, msg...)
 }

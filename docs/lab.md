@@ -110,9 +110,8 @@ What run_fs sends, as the log shows:
 ## Certificates (run_server_defaults)
 
 `probecheck` also measures the certificates (`Scan.Certs`) and compares the certificate findings of
-`serverDefaults` with a `testssl.sh -S` report (`--ip 127.0.0.1` with a host name, as Cert Chief runs it);
-the findings of probes still to come (extensions, resumption, client authentication) are left out. Two
-more servers, with certificates from a small lab CA:
+`serverDefaults` with a `testssl.sh -S` report (`--ip 127.0.0.1` with a host name, as Cert Chief runs it).
+Two more servers, with certificates from a small lab CA:
 
 - **6:** OpenSSL 3.5, an RSA and an EC certificate, each with the intermediate, a stapled OCSP response, and
   an SCT extension on the RSA certificate (`-serverinfo`).
@@ -148,6 +147,63 @@ What run_server_defaults sends:
 
 The stapled response is judged in `serverdefaults` from its bytes (`check_revocation_ocsp`): only when a root
 store verified the chain and the server sent the issuer, with `golang.org/x/crypto/ocsp`.
+
+## The rest of the server defaults
+
+`probecheck` then runs `Scan.Defaults` and compares every finding of `serverDefaults`: TLS extensions,
+session tickets, session IDs, resumption by ticket and by ID, early data, certificate compression, client
+authentication with the CA list, and TLS_timestamp. Eleven more servers, all with the lab CA's RSA
+certificate and chain:
+
+| Server | What it tests |
+|---|---|
+| 8 | OpenSSL 3.5 `-early_data`: early data accepted, `early_data/#42` from the ticket |
+| 9 | `-no_ticket` (TLS 1.3 tickets stay, stateful) |
+| 10 | `-num_tickets 0`: no TLS 1.3 ticket, early data "check failed (no session data)" |
+| 11 | `-no_ticket -no_cache`: no resumption at all |
+| 12 | `-verify 1`: optional client certificate, CA list, CertificateRequest extensions |
+| 13 | `-Verify 1`: required client certificate, which s_client still calls optional with TLS 1.3 |
+| 14 | Debian's OpenSSL in Docker with `-cert_comp`: zlib and zstd certificate compression |
+| 15, 16 | TLS 1.2 only, with `-verify 1` and `-Verify 1` |
+| 17 | TLS 1.2 only, `-no_ticket`: resumption by session ID only |
+| 18 | TLS 1.3 only, `-num_tickets 0`: no session at all |
+
+All eighteen servers give identical `serverDefaults` sections, and the reports of `-p -P` and `-f` from
+before still match. testssl.go needs 10 handshakes for the certificates and 1 to 8 more for the rest; a
+`testssl.sh -S` run made 191 connections to server 8 and 228 to server 14 (most of that is its own
+protocol and cipher detection, which `-S` runs too).
+
+What the rest of run_server_defaults sends, and what testssl.go does instead:
+
+- **TLS extensions** are collected from the output of handshakes testssl.sh makes anyway: its parser's
+  lines for its own hellos, `s_client -tlsextdebug` for s_client's. The two name some extensions
+  differently, and s_client also prints the extensions of the HelloRetryRequest, the CertificateRequest
+  and the NewSessionTicket, so `internal/probe/extensions.go` keeps both tables. One extra hello
+  (`determine_tls_extensions`: CBC suites, max fragment length, client certificate URL, truncated HMAC, SCT,
+  encrypt-then-mac, extended main secret and ALPN) runs only when the server has a CBC suite and
+  encrypt-then-mac wasn't seen yet.
+- **Certificate compression:** TLS 1.3 hellos offering the methods not found yet. The image's OpenSSL has
+  no zlib, so testssl.sh's own hello is used.
+- **Session ticket:** the lifetime comes from the TLS 1.3 certificate handshakes. Only without one,
+  `s_client -no_tls1_3` tries TLS 1.2, and testssl.go completes a TLS 1.2 handshake for it
+  (`internal/probe/tls12.go`: ECDHE, DHE and RSA key exchange, GCM, ChaCha20 and CBC with and without
+  encrypt-then-mac, extended main secret).
+- **Resumption:** two connections each, by ticket and by session ID (`-no_ticket`). For TLS 1.3
+  testssl.go resumes with a PSK and its binder, after a HelloRetryRequest too; the ticket test reuses the
+  ticket from the certificate handshake, so it needs one connection. For TLS 1.2 it resumes by session ID or
+  ticket.
+- **Early data:** s_client sends it only when the ticket allows it (`max_early_data`), so a ticket without
+  the early_data extension needs no connection at all. Otherwise one resumption with the request as early
+  data, encrypted with the client early traffic keys.
+- **Client authentication** comes from the CertificateRequest of the first s_client handshake; for TLS 1.2
+  one completed handshake without a certificate tells optional from required.
+- **TLS_timestamp** reads the time in the random of the last ServerHello testssl.sh's parser saw (TLS 1.3
+  included, see the quirks in PLAN.md); only without one, tls_time's own hellos.
+
+The new hellos (`determine_tls_extensions`, the compression hellos with their shrinking method list,
+`-tls1_3` with and without `-no_ticket`) are in `testdata/hellos.txt` too. The lab definitions: `lab.sh`
+(servers 1–7), `lab2.sh` (8–14, ports 44400–44460), `lab3.sh` (15–18, ports 44470–44500) in the scratch
+directory, each server with the proxy on the next port.
 
 **When Cert Chief's testssl.sh image gets a different OpenSSL, these have to follow:** capture new hellos with
 the proxy, regenerate the cipher list (the command is in its header), update `osslSupportedCurves`

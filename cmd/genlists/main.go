@@ -59,6 +59,7 @@ var lists = []list{
 	{pkg: "probe", fn: "get_server_certificate", local: "a_ecdh", goName: "certAECDH", width: 2},
 	{pkg: "probe", fn: "get_server_certificate", local: "a_ecdsa", goName: "certAECDSA", width: 2},
 	{pkg: "probe", fn: "get_server_certificate", local: "a_gost", goName: "certAGOST", width: 2},
+	{pkg: "probe", fn: "determine_tls_extensions", local: "cbc_cipher_list_hex", goName: "tlsExtCBC", width: 2},
 	{pkg: "probe", fn: "run_fs", local: "curves_hex", goName: "curvesHex", array: true},
 	{pkg: "probe", fn: "run_fs", local: "curves_ossl", goName: "curvesOSSL", array: true},
 	{pkg: "probe", fn: "run_fs", local: "curves_ossl_output", goName: "curvesOutput", array: true},

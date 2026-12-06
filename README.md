@@ -8,8 +8,9 @@ static binary in which the network, not the CPU, is the bottleneck.
 of the rating, the cipher categories, forward secrecy, the server defaults (session handling and
 certificates) and the vulnerability checks, a predictor for the client simulations, and the tooling that
 checks all of it against real testssl.sh reports. The probe engine measures protocols, cipher suites,
-cipher order, what run_fs reports (curves, KEMs, groups, signature algorithms) and the certificates
-(chains, OCSP staples, SCTs, the certificate without SNI), identical to testssl.sh on the lab servers (see [docs/lab.md](docs/lab.md)); there is no `testssl-go` command yet.
+cipher order, what run_fs reports (curves, KEMs, groups, signature algorithms), the certificates
+(chains, OCSP staples, SCTs, the certificate without SNI) and the rest of the server defaults (TLS
+extensions, session resumption, early data, certificate compression, client authentication), identical to testssl.sh on the lab servers (see [docs/lab.md](docs/lab.md)); there is no `testssl-go` command yet.
 
 ## How it works
 

@@ -55,25 +55,35 @@ type schedule struct {
 	chs   []byte // client handshake traffic secret
 }
 
+// earlySecret is the early secret of a PSK, nil for none.
+func earlySecret(h func() hash.Hash, psk []byte) []byte {
+	zero := make([]byte, h().Size())
+	if psk == nil {
+		psk = zero
+	}
+	early, err := hkdf.Extract(h, psk, zero)
+	if err != nil {
+		panic(err) // only for impossible lengths
+	}
+	return early
+}
+
 func (s *schedule) sum(b []byte) []byte {
 	h := s.h()
 	h.Write(b)
 	return h.Sum(nil)
 }
 
-// newSchedule derives the handshake secrets from the shared secret and the transcript up to the
-// ServerHello, and returns the keys of the server's handshake records.
-func newSchedule(suite uint16, shared, transcript []byte) (*schedule, *recordKeys, error) {
+// newSchedule derives the handshake secrets from the PSK of a resumption (nil for none), the shared secret
+// and the transcript up to the ServerHello, and returns the keys of the server's handshake records.
+func newSchedule(suite uint16, psk, shared, transcript []byte) (*schedule, *recordKeys, error) {
 	if suite < 0x1301 || suite > 0x1303 {
 		return nil, nil, errUnsupportedSuite
 	}
 	s := &schedule{suite: suite, h: suiteHash(suite)}
 	size := s.h().Size()
-	zero := make([]byte, size)
-	early, err := hkdf.Extract(s.h, zero, zero)
-	if err != nil {
-		return nil, nil, err
-	}
+	early := earlySecret(s.h, psk)
+	var err error
 	if s.hs, err = hkdf.Extract(s.h, shared, expandLabel(s.h, early, "derived", s.sum(nil), size)); err != nil {
 		return nil, nil, err
 	}
@@ -110,14 +120,19 @@ func (s *schedule) trafficKeys(secret []byte) (*recordKeys, error) {
 	return &recordKeys{aead: aead, iv: expandLabel(s.h, secret, "iv", nil, 12)}, nil
 }
 
-// serverAppKeys are the keys of the server's application records; transcript runs up to its Finished.
-func (s *schedule) serverAppKeys(transcript []byte) (*recordKeys, error) {
+// master is the master secret.
+func (s *schedule) master() []byte {
 	size := s.h().Size()
 	master, err := hkdf.Extract(s.h, make([]byte, size), expandLabel(s.h, s.hs, "derived", s.sum(nil), size))
 	if err != nil {
-		return nil, err
+		panic(err) // only for impossible lengths
 	}
-	return s.trafficKeys(expandLabel(s.h, master, "s ap traffic", s.sum(transcript), size))
+	return master
+}
+
+// serverAppKeys are the keys of the server's application records; transcript runs up to its Finished.
+func (s *schedule) serverAppKeys(transcript []byte) (*recordKeys, error) {
+	return s.trafficKeys(expandLabel(s.h, s.master(), "s ap traffic", s.sum(transcript), s.h().Size()))
 }
 
 func (k *recordKeys) nonce() []byte {
@@ -176,7 +191,11 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 	if err != nil {
 		return err
 	}
-	sched, keys, err := newSchedule(r.Cipher, shared, transcript)
+	var psk []byte
+	if _, ok := r.extData[0x0029]; ok {
+		psk = r.psk // the server took the PSK offered
+	}
+	sched, keys, err := newSchedule(r.Cipher, psk, shared, transcript)
 	if err != nil {
 		return err
 	}
@@ -225,10 +244,21 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 				}
 			case 11:
 				r.tls13Certificate(msg)
+			case 25: // CompressedCertificate: the algorithm is all testssl.sh's OpenSSL can read of it
+				if len(msg) >= 2 {
+					r.CertCompression = binary.BigEndian.Uint16(msg)
+				}
 			case 13: // CertificateRequest: its context comes back in the client's Certificate
 				r.CertRequest = true
 				if len(msg) >= 1 && len(msg) >= 1+int(msg[0]) {
 					st.certReqCtx = append([]byte{}, msg[1:1+int(msg[0])]...)
+					if rest := msg[1+int(msg[0]):]; len(rest) >= 2 {
+						exts := rest[2:]
+						r.CertRequestExtensions = parseExtensionTypes(exts)
+						if cas := findExtension(exts, 0x002f); len(cas) >= 2 {
+							r.CertRequestCAs = distinguishedNames(cas[2:])
+						}
+					}
 				}
 			case 15: // CertificateVerify
 				if len(msg) >= 2 {
@@ -263,6 +293,7 @@ func (r *Reply) tls13Certificate(m []byte) {
 		}
 		exts := list[2 : 2+en]
 		list = list[2+en:]
+		r.CertExtensions = append(r.CertExtensions, parseExtensionTypes(exts)...)
 		if len(r.Certs) == 0 {
 			if st := findExtension(exts, 0x0005); len(st) >= 4 && st[0] == 1 {
 				r.Staple = st[4:]
@@ -284,6 +315,45 @@ type tls13State struct {
 
 // ticketWait is how long testssl.sh lets s_client wait for a session ticket (hold_stdin, 20 tenths).
 const ticketWait = 2 * time.Second
+
+// Ticket is a TLS 1.3 session ticket (NewSessionTicket) with the PSK to resume it.
+type Ticket struct {
+	Lifetime, AgeAdd uint32
+	Nonce, Label     []byte
+	// MaxEarlyData is the limit of its early_data extension, 0 without one.
+	MaxEarlyData uint32
+	// Extensions are the types of its extensions.
+	Extensions []uint16
+	suite      uint16
+	psk        []byte
+	received   time.Time
+}
+
+// parseTicket reads a NewSessionTicket; resMaster is the resumption master secret of the handshake.
+func parseTicket(s *schedule, resMaster, m []byte) *Ticket {
+	if len(m) < 9 || len(m) < 9+int(m[8])+2 {
+		return nil
+	}
+	t := &Ticket{Lifetime: binary.BigEndian.Uint32(m), AgeAdd: binary.BigEndian.Uint32(m[4:]), suite: s.suite,
+		received: time.Now()}
+	t.Nonce = append([]byte{}, m[9:9+int(m[8])]...)
+	rest := m[9+int(m[8]):]
+	n := int(binary.BigEndian.Uint16(rest))
+	if len(rest) < 2+n+2 {
+		return nil
+	}
+	t.Label = append([]byte{}, rest[2:2+n]...)
+	rest = rest[2+n:]
+	if len(rest) >= 2+int(binary.BigEndian.Uint16(rest)) {
+		exts := rest[2 : 2+int(binary.BigEndian.Uint16(rest))]
+		t.Extensions = parseExtensionTypes(exts)
+		if ed := findExtension(exts, 0x002a); len(ed) == 4 {
+			t.MaxEarlyData = binary.BigEndian.Uint32(ed)
+		}
+	}
+	t.psk = expandLabel(s.h, resMaster, "resumption", t.Nonce, s.h().Size())
+	return t
+}
 
 // finish completes a decrypted TLS 1.3 handshake as s_client does: a ChangeCipherSpec for middlebox
 // compatibility unless one went before a second ClientHello, an empty Certificate if the server asked for
@@ -314,7 +384,9 @@ func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time) error {
 	mac := hmac.New(s.h, expandLabel(s.h, s.chs, "finished", nil, s.h().Size()))
 	mac.Write(s.sum(tr))
 	vd := mac.Sum(nil)
-	out = append(out, ck.seal(0x16, append([]byte{20, 0, 0, byte(len(vd))}, vd...))...)
+	fin := append([]byte{20, 0, 0, byte(len(vd))}, vd...)
+	out = append(out, ck.seal(0x16, fin)...)
+	resMaster := expandLabel(s.h, s.master(), "res master", s.sum(append(tr, fin...)), s.h().Size())
 	if _, err := c.Write(out); err != nil {
 		return err
 	}
@@ -355,9 +427,14 @@ func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time) error {
 			}
 			mtyp, msg := hs[0], hs[4:4+mlen]
 			hs = hs[4+mlen:]
-			if mtyp == 4 && len(msg) >= 4 { // NewSessionTicket
-				if l := binary.BigEndian.Uint32(msg); l > 0 {
-					r.TicketLifetime = int(l)
+			if mtyp == 4 { // NewSessionTicket
+				t := parseTicket(s, resMaster, msg)
+				if t == nil {
+					return errMalformed
+				}
+				r.Tickets = append(r.Tickets, t)
+				if t.Lifetime > 0 {
+					r.TicketLifetime = int(t.Lifetime)
 					return nil
 				}
 			}

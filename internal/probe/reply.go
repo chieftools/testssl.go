@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/chieftools/testssl.go/internal/ciphers"
 )
@@ -50,8 +51,25 @@ type Reply struct {
 	// TicketLifetime is the lifetime of the first session ticket of a completed TLS 1.3 handshake, 0 for
 	// none.
 	TicketLifetime int
+	// Tickets are the TLS 1.3 session tickets a completed handshake got (the first with a lifetime, and any
+	// before it), with what resuming needs.
+	Tickets []*Ticket
+	// Random is the server random of the ServerHello, Time when the reply was read (testssl.sh's TLS_NOW).
+	Random []byte
+	Time   time.Time
+	// HRRExtensions are the extensions of a HelloRetryRequest before this reply.
+	HRRExtensions []uint16
+	// CertExtensions are the extensions of the certificate entries of a decrypted TLS 1.3 Certificate,
+	// CertRequestExtensions those of a TLS 1.3 CertificateRequest.
+	CertExtensions        []uint16
+	CertRequestExtensions []uint16
+	// CertRequestCAs are the distinguished names (DER) of the CertificateRequest's certificate_authorities.
+	CertRequestCAs [][]byte
+	// CertCompression is the algorithm of a TLS 1.3 CompressedCertificate (RFC 8879), 0 for none.
+	CertCompression uint16
 
 	raw        [][]byte // the handshake messages received, header included
+	psk        []byte   // the PSK a resumption hello offered
 	t13        *tls13State
 	sctCert    bool // a signed_certificate_timestamp extension with the first TLS 1.3 certificate
 	hrr        bool
@@ -130,6 +148,9 @@ func readReply(c net.Conn, r *Reply) error {
 			}
 			return nil
 		case 0x14: // ChangeCipherSpec, sent by TLS 1.3 servers for middlebox compatibility
+			if r.OK() && r.Version < 0x0304 {
+				return nil // a resumed handshake of TLS 1.2 or lower: the server's Finished follows
+			}
 			continue
 		case 0x16:
 			hs = append(hs, body...)
@@ -175,6 +196,7 @@ func (r *Reply) handshake(typ byte, m []byte) (bool, error) {
 		}
 	case 13: // CertificateRequest
 		r.CertRequest = true
+		r.certificateRequest12(m)
 	case 22: // CertificateStatus
 		if len(m) >= 4 && m[0] == 1 {
 			r.Staple = m[4:]
@@ -194,6 +216,8 @@ func (r *Reply) serverHello(m []byte) error {
 	}
 	version := binary.BigEndian.Uint16(m)
 	r.hrr = bytes.Equal(m[2:34], hrrRandom)
+	r.Random = append([]byte{}, m[2:34]...)
+	r.Time = time.Now()
 	p := 34
 	sid := int(m[p])
 	if len(m) < p+1+sid+3 {
@@ -282,4 +306,37 @@ func (r *Reply) serverKeyExchange(m []byte) {
 		}
 		sigAlg(off)
 	}
+}
+
+// certificateRequest12 reads the CA names of a CertificateRequest of TLS 1.2 and lower: certificate types,
+// signature algorithms (TLS 1.2 only), certificate_authorities.
+func (r *Reply) certificateRequest12(m []byte) {
+	if len(m) < 1 || len(m) < 1+int(m[0]) {
+		return
+	}
+	m = m[1+int(m[0]):]
+	if r.Version == 0x0303 {
+		if len(m) < 2 || len(m) < 2+int(binary.BigEndian.Uint16(m)) {
+			return
+		}
+		m = m[2+int(binary.BigEndian.Uint16(m)):]
+	}
+	if len(m) < 2 || len(m) < 2+int(binary.BigEndian.Uint16(m)) {
+		return
+	}
+	r.CertRequestCAs = distinguishedNames(m[2 : 2+int(binary.BigEndian.Uint16(m))])
+}
+
+// distinguishedNames splits a list of DistinguishedName (each with a two byte length).
+func distinguishedNames(b []byte) [][]byte {
+	var out [][]byte
+	for len(b) >= 2 {
+		n := int(binary.BigEndian.Uint16(b))
+		if len(b) < 2+n {
+			break
+		}
+		out = append(out, b[2:2+n])
+		b = b[2+n:]
+	}
+	return out
 }

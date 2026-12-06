@@ -73,6 +73,18 @@ func (h Hello) decrypts() bool { return h.Version >= VersionTLS13 && strings.Con
 // completer is a hello whose TLS 1.3 handshake is finished, to get a session ticket.
 type completer interface{ completes() bool }
 
+// completer12 is a hello whose TLS 1.2 handshake is completed.
+type completer12 interface {
+	complete12(c net.Conn, r *Reply, ch []byte)
+}
+
+// resumer is a hello that may offer a TLS 1.3 PSK and send early data after it.
+type resumer interface {
+	offeredPSK() []byte
+	early(ch []byte) []byte
+	second(first []byte, group uint16, cookie, prefix []byte) ([]byte, error)
+}
+
 // Hello sends h and returns the reply, answering a HelloRetryRequest with the second hello on the same
 // connection. A server that rejects the hello (an alert, or closing the connection) gives a Reply without
 // a ServerHello, not an error.
@@ -113,7 +125,11 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(d.Timeout))
 	rec := h.Record()
-	if _, err := c.Write(rec); err != nil {
+	out := rec
+	if rh, ok := h.(resumer); ok {
+		out = append(append([]byte{}, rec...), rh.early(rec[5:])...)
+	}
+	if _, err := c.Write(out); err != nil {
 		return nil, retryErr{err}
 	}
 	r := &Reply{Alert: -1}
@@ -122,10 +138,13 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	if r.hrr && err == nil {
 		hrr := r.raw[len(r.raw)-1]
 		second, serr := secondHello(rec, r.hrrGroup, r.hrrCookie)
+		if rh, ok := h.(resumer); ok && rh.offeredPSK() != nil {
+			second, serr = rh.second(rec, r.hrrGroup, r.hrrCookie, append(messageHash(r.Cipher, rec[5:]), hrr...))
+		}
 		if serr != nil {
 			return &Reply{Alert: -1}, nil // testssl.sh gives up as well
 		}
-		r = &Reply{Alert: -1, Retried: true, sawServer: true}
+		r = &Reply{Alert: -1, Retried: true, sawServer: true, HRRExtensions: r.Extensions}
 		ccs := []byte{0x14, 0x03, 0x03, 0x00, 0x01, 0x01}
 		if _, err := c.Write(append(ccs, second...)); err != nil {
 			return r, nil
@@ -133,8 +152,14 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 		err = readReply(c, r)
 		transcript = append(append(messageHash(r.Cipher, transcript), hrr...), second[5:]...)
 	}
+	if cp, ok := h.(completer12); ok && err == nil && r.OK() && r.Version <= 0x0303 {
+		cp.complete12(c, r, rec[5:])
+	}
 	if dh, ok := h.(decrypter); ok && dh.decrypts() && err == nil && r.Version >= 0x0304 && len(r.raw) > 0 {
 		// a failure leaves Decrypted false, like testssl.sh's failed parse
+		if rh, ok := h.(resumer); ok {
+			r.psk = rh.offeredPSK()
+		}
 		r.decryptFlight(c, append(append([]byte{}, transcript...), r.raw[0]...))
 		if cp, ok := h.(completer); ok && cp.completes() && r.Decrypted {
 			r.finish(c, !r.Retried, time.Now().Add(ticketWait)) // no ticket is a result too

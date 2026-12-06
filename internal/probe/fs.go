@@ -186,7 +186,7 @@ func (sc *Scan) sclient(ctx context.Context, tls13 bool, l fsLists, groups []uin
 			h.Version = VersionTLS13
 		}
 	}
-	return sc.D.Hello(ctx, sc.Target.Addr, h)
+	return sc.send(ctx, h)
 }
 
 func (sc *Scan) curvesOpenSSL(ctx context.Context, st fsec.State, l fsLists, supported []bool) error {
@@ -257,7 +257,7 @@ func (sc *Scan) curvesOpenSSL(ctx context.Context, st fsec.State, l fsLists, sup
 }
 
 func (sc *Scan) socketGroups(ctx context.Context, version byte, list []uint16, groups []uint16) (*Reply, error) {
-	return sc.D.Hello(ctx, sc.Target.Addr, Hello{Version: version, Ciphers: append(append([]uint16{}, list...), SCSVRenegotiation),
+	return sc.send(ctx, Hello{Version: version, Ciphers: append(append([]uint16{}, list...), SCSVRenegotiation),
 		Mode: "ephemeralkey", SNI: sc.Target.SNI, Extra: extension(0x000a, list16(groups))})
 }
 
@@ -445,7 +445,7 @@ func (sc *Scan) ffdheGroups(ctx context.Context, st fsec.State, l fsLists, s *mo
 		}
 	}
 	if st.FFDHE && len(s.FFDHEGroups) == 0 && found == "" {
-		r, err := sc.D.Hello(ctx, sc.Target.Addr, Hello{Version: VersionTLS12,
+		r, err := sc.send(ctx, Hello{Version: VersionTLS12,
 			Ciphers: append(append([]uint16{}, l.ffdheHex...), SCSVRenegotiation), Mode: "ephemeralkey", SNI: sc.Target.SNI})
 		if err != nil {
 			return err
@@ -538,7 +538,7 @@ func (sc *Scan) sigAlgs(ctx context.Context, st fsec.State, l fsLists, s *model.
 			} else {
 				h = Hello{Version: VersionTLS12, Ciphers: []uint16{p.cipher, SCSVRenegotiation}, Mode: "ephemeralkey", SNI: sc.Target.SNI, Extra: extra}
 			}
-			r, err := sc.D.Hello(ctx, sc.Target.Addr, h)
+			r, err := sc.send(ctx, h)
 			if err != nil {
 				return err
 			}

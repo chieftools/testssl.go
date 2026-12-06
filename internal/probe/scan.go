@@ -65,17 +65,75 @@ func isChaCha(code uint16) bool {
 type Scan struct {
 	D      *Dialer
 	Target Target
+
+	seen seen
+}
+
+// seen is what testssl.sh notes from any handshake of a scan, in globals.
+type seen struct {
+	// sessionID: a ServerHello of TLS 1.2 or lower with a session ID, or an s_client handshake that got a
+	// session ticket (OpenSSL then prints a Session-ID); testssl.sh's NO_SSL_SESSIONID=false.
+	sessionID bool
+	// timeReply is the last reply with a ServerHello to testssl.sh's own hello: parse_tls_serverhello sets
+	// TLS_TIME from any (its guard tests the string "false"), the TLS 1.3 ones included.
+	timeReply *Reply
+	// exts is TLS_EXTENSIONS.
+	exts extList
+	// ticketReply is the first TLS 1.3 s_client handshake of get_server_certificate that got a session ticket
+	// with a lifetime, ticketLifetime that lifetime (or one from a TLS 1.2 handshake).
+	ticketReply    *Reply
+	ticketLifetime int
+	// certRequest12 and certRequest13 are the first replies of TLS 1.2 and lower and of TLS 1.3 with a
+	// CertificateRequest.
+	certRequest12, certRequest13 *Reply
+	// spare is a TLS 1.3 ticket not used yet, for the early data test.
+	spare *Ticket
+	// sessionProto is run_server_defaults' sessticket_proto: the protocol of the handshake the lifetime came
+	// from, or of the last successful handshake before.
+	sessionProto uint16
+}
+
+// noteSessionProto records the protocol of a successful handshake of run_server_defaults while no session
+// ticket lifetime is known.
+func (sc *Scan) noteSessionProto(v uint16) {
+	if sc.seen.ticketLifetime == 0 {
+		sc.seen.sessionProto = v
+	}
+}
+
+// send sends a hello to the target and notes what the reply shows.
+func (sc *Scan) send(ctx context.Context, h ClientHello) (*Reply, error) {
+	r, err := sc.D.Hello(ctx, sc.Target.Addr, h)
+	if err != nil {
+		return r, err
+	}
+	if r.OK() && r.Version >= 0x0300 && r.Version <= 0x0303 {
+		sc.seen.sessionID = sc.seen.sessionID || len(r.SessionID) > 0
+	}
+	if _, own := h.(Hello); own && len(r.Random) == 32 {
+		sc.seen.timeReply = r
+	}
+	sc.seen.sessionID = sc.seen.sessionID || len(r.Tickets) > 0
+	if r.CertRequest {
+		switch {
+		case r.Version >= 0x0304 && sc.seen.certRequest13 == nil:
+			sc.seen.certRequest13 = r
+		case r.Version < 0x0304 && sc.seen.certRequest12 == nil:
+			sc.seen.certRequest12 = r
+		}
+	}
+	return r, nil
 }
 
 // socketHello sends testssl.sh's own hello (tls_sockets ... "ephemeralkey") with the SCSV appended.
 func (sc *Scan) socketHello(ctx context.Context, p model.Protocol, suites []uint16) (*Reply, error) {
 	list := append(append([]uint16{}, suites...), SCSVRenegotiation)
-	return sc.D.Hello(ctx, sc.Target.Addr, Hello{Version: versionByte[p], Ciphers: list, Mode: "ephemeralkey", SNI: sc.Target.SNI})
+	return sc.send(ctx, Hello{Version: versionByte[p], Ciphers: list, Mode: "ephemeralkey", SNI: sc.Target.SNI})
 }
 
 // opensslHello sends what `openssl s_client -<p> -cipher <suites>` sends.
 func (sc *Scan) opensslHello(ctx context.Context, p model.Protocol, suites []uint16) (*Reply, error) {
-	return sc.D.Hello(ctx, sc.Target.Addr, OpenSSLHello{Version: versionByte[p], Ciphers: suites, SNI: sc.Target.SNI})
+	return sc.send(ctx, OpenSSLHello{Version: versionByte[p], Ciphers: suites, SNI: sc.Target.SNI})
 }
 
 // hello offers suites with s_client's hello if testssl.sh's OpenSSL supports all of them and can speak p,

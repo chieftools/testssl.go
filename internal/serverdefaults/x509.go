@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"strings"
@@ -128,6 +129,53 @@ func nameLines(raw []byte) []string {
 		out = append(out, "    "+strings.Join(parts, " + "))
 	}
 	return out
+}
+
+// RFC2253 prints a distinguished name (DER) as `-nameopt RFC2253,-esc_msb` does (testssl.sh's print_dn): the
+// RDNs last to first joined by ",", the values of a multi-valued RDN by "+", special characters escaped with
+// a backslash, attributes without a short name as the OID with the value's DER in hex.
+func RFC2253(raw []byte) string {
+	var rdns pkix.RDNSequence
+	if rest, err := asn1.Unmarshal(raw, &rdns); err != nil || len(rest) > 0 {
+		return ""
+	}
+	var out []string
+	for i := len(rdns) - 1; i >= 0; i-- {
+		var parts []string
+		// OpenSSL reverses the attributes of a multi-valued RDN too (XN_FLAG_DN_REV reverses all entries)
+		for j := len(rdns[i]) - 1; j >= 0; j-- {
+			atv := rdns[i][j]
+			name, ok := shortNames[atv.Type.String()]
+			if !ok {
+				der, err := asn1.Marshal(atv.Value)
+				if err != nil {
+					return ""
+				}
+				parts = append(parts, atv.Type.String()+"=#"+strings.ToUpper(hex.EncodeToString(der)))
+				continue
+			}
+			parts = append(parts, name+"="+esc2253(fmt.Sprint(atv.Value)))
+		}
+		out = append(out, strings.Join(parts, "+"))
+	}
+	return strings.Join(out, ",")
+}
+
+// esc2253 is ASN1_STRFLGS_ESC_2253 with ESC_CTRL.
+func esc2253(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		switch {
+		case strings.ContainsRune(",+\"<>;\\", r), (r == '#' || r == ' ') && i == 0, r == ' ' && i == len(s)-1:
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, "\\%02X", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // escCtrl escapes control characters the way OpenSSL's ASN1_STRFLGS_ESC_CTRL does.

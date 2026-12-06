@@ -1,0 +1,459 @@
+package probe
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/x509"
+	"encoding/binary"
+	"hash"
+	"io"
+	"math/big"
+	"net"
+
+	"golang.org/x/crypto/chacha20poly1305"
+
+	"github.com/chieftools/testssl.go/internal/model"
+)
+
+// Some of run_server_defaults' answers need a completed TLS 1.2 handshake: the session ticket (it comes
+// before the server's Finished), session resumption with TLS 1.2, and whether a server that asks for a
+// client certificate accepts none. s_client makes these handshakes; this makes them with s_client's hello,
+// offering only the suites it implements: OpenSSL's default list (ECDHE, DHE and RSA key exchange; AES-GCM,
+// ChaCha20-Poly1305 and AES-CBC, with or without encrypt-then-mac).
+
+// suite12 is what the handshake needs to know of a TLS 1.2 cipher suite.
+type suite12 struct {
+	kx     string // "ECDHE", "DHE" or "RSA"
+	cipher string // "gcm", "chacha" or "cbc"
+	keyLen int
+	mac    func() hash.Hash // for cbc
+	prf    func() hash.Hash
+}
+
+var suites12 = map[uint16]suite12{
+	0xc02b: {"ECDHE", "gcm", 16, nil, sha256.New}, 0xc02c: {"ECDHE", "gcm", 32, nil, sha512.New384},
+	0xc02f: {"ECDHE", "gcm", 16, nil, sha256.New}, 0xc030: {"ECDHE", "gcm", 32, nil, sha512.New384},
+	0x009e: {"DHE", "gcm", 16, nil, sha256.New}, 0x009f: {"DHE", "gcm", 32, nil, sha512.New384},
+	0x009c: {"RSA", "gcm", 16, nil, sha256.New}, 0x009d: {"RSA", "gcm", 32, nil, sha512.New384},
+	0xcca8: {"ECDHE", "chacha", 32, nil, sha256.New}, 0xcca9: {"ECDHE", "chacha", 32, nil, sha256.New},
+	0xccaa: {"DHE", "chacha", 32, nil, sha256.New},
+	0xc023: {"ECDHE", "cbc", 16, sha256.New, sha256.New}, 0xc024: {"ECDHE", "cbc", 32, sha512.New384, sha512.New384},
+	0xc027: {"ECDHE", "cbc", 16, sha256.New, sha256.New}, 0xc028: {"ECDHE", "cbc", 32, sha512.New384, sha512.New384},
+	0x0067: {"DHE", "cbc", 16, sha256.New, sha256.New}, 0x006b: {"DHE", "cbc", 32, sha256.New, sha256.New},
+	0x003c: {"RSA", "cbc", 16, sha256.New, sha256.New}, 0x003d: {"RSA", "cbc", 32, sha256.New, sha256.New},
+	0xc009: {"ECDHE", "cbc", 16, sha1.New, sha256.New}, 0xc00a: {"ECDHE", "cbc", 32, sha1.New, sha256.New},
+	0xc013: {"ECDHE", "cbc", 16, sha1.New, sha256.New}, 0xc014: {"ECDHE", "cbc", 32, sha1.New, sha256.New},
+	0x0033: {"DHE", "cbc", 16, sha1.New, sha256.New}, 0x0039: {"DHE", "cbc", 32, sha1.New, sha256.New},
+	0x002f: {"RSA", "cbc", 16, sha1.New, sha256.New}, 0x0035: {"RSA", "cbc", 32, sha1.New, sha256.New},
+}
+
+// the curves of the TLS 1.2 handshake: OpenSSL's default list without X448, which Go lacks
+var groups12 = []uint16{0x1d, 0x17, 0x18, 0x19}
+
+func ecdhCurve(g uint16) ecdh.Curve {
+	switch g {
+	case 0x1d:
+		return ecdh.X25519()
+	case 0x17:
+		return ecdh.P256()
+	case 0x18:
+		return ecdh.P384()
+	case 0x19:
+		return ecdh.P521()
+	}
+	return nil
+}
+
+// prf12 is the TLS 1.2 PRF (RFC 5246 5).
+func prf12(h func() hash.Hash, secret []byte, label string, seed []byte, n int) []byte {
+	seed = append([]byte(label), seed...)
+	out := make([]byte, 0, n)
+	mac := hmac.New(h, secret)
+	mac.Write(seed)
+	a := mac.Sum(nil)
+	for len(out) < n {
+		mac.Reset()
+		mac.Write(a)
+		mac.Write(seed)
+		out = append(out, mac.Sum(nil)...)
+		mac.Reset()
+		mac.Write(a)
+		a = mac.Sum(nil)
+	}
+	return out[:n]
+}
+
+// handshake12Opts says which s_client handshake to make: -tls1_2, or without a protocol option and with
+// -no_tls1_3 (rangeHello); -no_ticket; -sess_in with a session.
+type handshake12Opts struct {
+	rangeHello bool
+	noTicket   bool
+}
+
+// hs12 is the outcome of a TLS 1.2 handshake.
+type hs12 struct {
+	// completed: the server sent its ChangeCipherSpec and Finished after the client's.
+	completed bool
+	version   uint16
+	sessionID []byte
+	// ticket and lifetime are those of a NewSessionTicket.
+	ticket   []byte
+	lifetime uint32
+	sawCert  bool
+}
+
+// session is what s_client would write with -sess_out: nil when OpenSSL wouldn't (no session ID, no
+// ticket). Like OpenSSL, a session from a ticket is identified by the SHA-256 of the ticket.
+func (h *hs12) session() (id, ticket []byte) {
+	if len(h.ticket) > 0 {
+		sum := sha256.Sum256(h.ticket)
+		return sum[:], h.ticket
+	}
+	if len(h.sessionID) > 0 {
+		return h.sessionID, nil
+	}
+	return nil, nil
+}
+
+// handshake12Hello is an s_client hello whose TLS 1.2 handshake the dialer completes.
+type handshake12Hello struct {
+	OpenSSLHello
+	out *hs12
+}
+
+func (sc *Scan) hello12(o handshake12Opts) OpenSSLHello {
+	h := OpenSSLHello{Version: VersionTLS12, Ciphers: OpenSSLDefaultCiphers, Groups: groups12, SNI: sc.Target.SNI,
+		NoTicket: o.noTicket}
+	if o.rangeHello {
+		h.Min, h.Range = VersionTLS10, true
+	}
+	return h
+}
+
+// handshake12 makes a full TLS 1.2 handshake.
+func (sc *Scan) handshake12(ctx context.Context, o handshake12Opts) (*hs12, error) {
+	out := &hs12{}
+	r, err := sc.send(ctx, handshake12Hello{OpenSSLHello: sc.hello12(o), out: out})
+	if err != nil {
+		return nil, err
+	}
+	out.sawCert = len(r.Certs) > 0
+	if out.completed && len(out.ticket) > 0 {
+		sc.seen.sessionID = true // s_client prints the session ID OpenSSL makes of the ticket
+	}
+	return out, nil
+}
+
+// complete12 finishes the handshake whose server flight r holds; ch is the ClientHello message.
+func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
+	out := h.out
+	out.version, out.sessionID = r.Version, r.SessionID
+	st, ok := suites12[r.Cipher]
+	if !ok || r.Version != 0x0303 || !r.HelloDone {
+		return
+	}
+	transcript := append([]byte{}, ch...)
+	var ske []byte
+	for _, m := range r.raw {
+		transcript = append(transcript, m...)
+		if m[0] == 12 {
+			ske = m[4:]
+		}
+	}
+	pms, cke := keyExchange12(st.kx, ske, r.Certs)
+	if pms == nil {
+		return
+	}
+	var flight []byte
+	if r.CertRequest {
+		flight = append(flight, 11, 0, 0, 3, 0, 0, 0) // an empty Certificate
+	}
+	flight = append(flight, 16, byte(len(cke)>>16), byte(len(cke)>>8), byte(len(cke)))
+	flight = append(flight, cke...)
+	transcript = append(transcript, flight...)
+	sum := func(b []byte) []byte {
+		x := st.prf()
+		x.Write(b)
+		return x.Sum(nil)
+	}
+	var master []byte
+	clientRandom := ch[6:38]
+	if _, ems := r.Extension(0x0017); ems {
+		master = prf12(st.prf, pms, "extended master secret", sum(transcript), 48)
+	} else {
+		master = prf12(st.prf, pms, "master secret", append(append([]byte{}, clientRandom...), r.Random...), 48)
+	}
+	w := newWriter12(st, master, clientRandom, r.Random, r.Extension)
+	if w == nil {
+		return
+	}
+	vd := prf12(st.prf, master, "client finished", sum(transcript), 12)
+	fin := append([]byte{20, 0, 0, 12}, vd...)
+	msg := record(0x16, flight)
+	msg = append(msg, 0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
+	msg = append(msg, w.seal(0x16, fin)...)
+	if _, err := c.Write(msg); err != nil {
+		return
+	}
+	readFinish12(c, out)
+}
+
+func record(typ byte, body []byte) []byte {
+	return append([]byte{typ, 0x03, 0x03, byte(len(body) >> 8), byte(len(body))}, body...)
+}
+
+// keyExchange12 returns the premaster secret and the body of the ClientKeyExchange.
+func keyExchange12(kx string, ske []byte, certs [][]byte) (pms, cke []byte) {
+	switch kx {
+	case "ECDHE":
+		if len(ske) < 4 || ske[0] != 3 || len(ske) < 4+int(ske[3]) {
+			return nil, nil
+		}
+		curve := ecdhCurve(binary.BigEndian.Uint16(ske[1:]))
+		if curve == nil {
+			return nil, nil
+		}
+		peer, err := curve.NewPublicKey(ske[4 : 4+int(ske[3])])
+		if err != nil {
+			return nil, nil
+		}
+		key, err := curve.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, nil
+		}
+		shared, err := key.ECDH(peer)
+		if err != nil {
+			return nil, nil
+		}
+		pub := key.PublicKey().Bytes()
+		return shared, append([]byte{byte(len(pub))}, pub...)
+	case "DHE":
+		var f [3][]byte
+		off := 0
+		for i := range f {
+			if len(ske) < off+2 || len(ske) < off+2+int(binary.BigEndian.Uint16(ske[off:])) {
+				return nil, nil
+			}
+			n := int(binary.BigEndian.Uint16(ske[off:]))
+			f[i], off = ske[off+2:off+2+n], off+2+n
+		}
+		p, g, ys := new(big.Int).SetBytes(f[0]), new(big.Int).SetBytes(f[1]), new(big.Int).SetBytes(f[2])
+		if p.Sign() == 0 {
+			return nil, nil
+		}
+		x, err := rand.Int(rand.Reader, p)
+		if err != nil {
+			return nil, nil
+		}
+		yc := new(big.Int).Exp(g, x, p).Bytes()
+		return new(big.Int).Exp(ys, x, p).Bytes(), append(u16(len(yc)), yc...)
+	case "RSA":
+		if len(certs) == 0 {
+			return nil, nil
+		}
+		cert, err := x509.ParseCertificate(certs[0])
+		if err != nil {
+			return nil, nil
+		}
+		pub, ok := cert.PublicKey.(*rsa.PublicKey)
+		if !ok {
+			return nil, nil
+		}
+		pms = make([]byte, 48)
+		pms[0], pms[1] = 3, 3
+		if _, err := rand.Read(pms[2:]); err != nil {
+			return nil, nil
+		}
+		enc, err := rsa.EncryptPKCS1v15(rand.Reader, pub, pms)
+		if err != nil {
+			return nil, nil
+		}
+		return pms, append(u16(len(enc)), enc...)
+	}
+	return nil, nil
+}
+
+// writer12 protects the client's records.
+type writer12 struct {
+	st     suite12
+	aead   cipher.AEAD
+	block  cipher.Block
+	salt   []byte // GCM: the implicit part of the nonce; ChaCha20: the IV
+	macKey []byte
+	etm    bool
+	seq    uint64
+}
+
+func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func(uint16) ([]byte, bool)) *writer12 {
+	macLen := 0
+	if st.mac != nil {
+		macLen = st.mac().Size()
+	}
+	ivLen := 0
+	switch st.cipher {
+	case "gcm":
+		ivLen = 4
+	case "chacha":
+		ivLen = 12
+	}
+	kb := prf12(st.prf, master, "key expansion", append(append([]byte{}, serverRandom...), clientRandom...),
+		2*macLen+2*st.keyLen+2*ivLen)
+	w := &writer12{st: st, macKey: kb[:macLen]}
+	key := kb[2*macLen : 2*macLen+st.keyLen]
+	iv := kb[2*macLen+2*st.keyLen : 2*macLen+2*st.keyLen+ivLen]
+	var err error
+	switch st.cipher {
+	case "gcm":
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return nil
+		}
+		if w.aead, err = cipher.NewGCM(block); err != nil {
+			return nil
+		}
+		w.salt = iv
+	case "chacha":
+		if w.aead, err = chacha20poly1305.New(key); err != nil {
+			return nil
+		}
+		w.salt = iv
+	case "cbc":
+		if w.block, err = aes.NewCipher(key); err != nil {
+			return nil
+		}
+		_, w.etm = ext(0x0016)
+	}
+	return w
+}
+
+// seal protects one record (RFC 5246 6.2.3, RFC 7366 for encrypt-then-mac, RFC 7905 for ChaCha20).
+func (w *writer12) seal(typ byte, pt []byte) []byte {
+	var seq [8]byte
+	binary.BigEndian.PutUint64(seq[:], w.seq)
+	w.seq++
+	ad := func(n int) []byte { return append(append([]byte{}, seq[:]...), typ, 0x03, 0x03, byte(n>>8), byte(n)) }
+	switch {
+	case w.aead != nil && w.st.cipher == "gcm":
+		nonce := append(append([]byte{}, w.salt...), seq[:]...)
+		return record(typ, w.aead.Seal(append([]byte{}, seq[:]...), nonce, pt, ad(len(pt))))
+	case w.aead != nil:
+		nonce := append([]byte{}, w.salt...)
+		for i := range seq {
+			nonce[4+i] ^= seq[i]
+		}
+		return record(typ, w.aead.Seal(nil, nonce, pt, ad(len(pt))))
+	}
+	bs := w.block.BlockSize()
+	iv := make([]byte, bs)
+	if _, err := rand.Read(iv); err != nil {
+		return nil
+	}
+	mac := hmac.New(w.st.mac, w.macKey)
+	data := append([]byte{}, pt...)
+	if !w.etm {
+		mac.Write(ad(len(pt)))
+		mac.Write(pt)
+		data = mac.Sum(data)
+	}
+	pad := bs - len(data)%bs
+	for i := 0; i < pad; i++ {
+		data = append(data, byte(pad-1))
+	}
+	ct := make([]byte, len(data))
+	cipher.NewCBCEncrypter(w.block, iv).CryptBlocks(ct, data)
+	body := append(iv, ct...)
+	if w.etm {
+		mac.Write(ad(len(body)))
+		mac.Write(body)
+		body = mac.Sum(body)
+	}
+	return record(typ, body)
+}
+
+// readFinish12 reads the server's answer to the client's Finished: a NewSessionTicket, its
+// ChangeCipherSpec and Finished, or an alert.
+func readFinish12(c net.Conn, out *hs12) {
+	hdr := make([]byte, 5)
+	var hs []byte
+	ccs := false
+	for {
+		if _, err := io.ReadFull(c, hdr); err != nil {
+			return
+		}
+		n := int(binary.BigEndian.Uint16(hdr[3:]))
+		if n > 1<<14+2048 {
+			return
+		}
+		body := make([]byte, n)
+		if _, err := io.ReadFull(c, body); err != nil {
+			return
+		}
+		switch hdr[0] {
+		case 0x14:
+			ccs = true
+		case 0x16:
+			if ccs {
+				out.completed = true // the encrypted Finished
+				return
+			}
+			hs = append(hs, body...)
+			for len(hs) >= 4 {
+				mlen := int(hs[1])<<16 | int(hs[2])<<8 | int(hs[3])
+				if len(hs) < 4+mlen {
+					break
+				}
+				if m := hs[4 : 4+mlen]; hs[0] == 4 && len(m) >= 6 { // NewSessionTicket
+					out.lifetime = binary.BigEndian.Uint32(m)
+					if tl := int(binary.BigEndian.Uint16(m[4:])); len(m) >= 6+tl {
+						out.ticket = append([]byte{}, m[6:6+tl]...)
+					}
+				}
+				hs = hs[4+mlen:]
+			}
+		default:
+			return // an alert
+		}
+	}
+}
+
+// resume12 is sub_session_resumption with TLS 1.2: a full handshake for the session (-no_ticket by ID),
+// then a hello resuming it; the ServerHello tells whether the server did (it repeats the session ID).
+func (sc *Scan) resume12(ctx context.Context, byID bool) (model.Verdict, error) {
+	o := handshake12Opts{noTicket: byID}
+	first, err := sc.handshake12(ctx, o)
+	if err != nil {
+		return model.Verdict{}, err
+	}
+	if !first.completed && !first.sawCert {
+		return resumeConnect, nil
+	}
+	id, ticket := first.session()
+	if !first.completed || id == nil {
+		if byID {
+			return resumeNotSupported, nil // OpenSSL wrote no session
+		}
+		return resumeConnect, nil // s_client can't read the empty session file
+	}
+	h := sc.hello12(o)
+	h.SessionID, h.TicketData = id, ticket
+	r, err := sc.send(ctx, h)
+	if err != nil {
+		return model.Verdict{}, err
+	}
+	if !r.OK() {
+		return resumeConnect, nil
+	}
+	if bytes.Equal(r.SessionID, id) {
+		return resumeSupported, nil
+	}
+	return resumeNotSupported, nil
+}

@@ -89,6 +89,7 @@ var (
 	oidMLKEM768  = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}
 	oidMLKEM1024 = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 3}
 	oidDH        = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 3, 1}
+	oidX448      = asn1.ObjectIdentifier{1, 3, 101, 111}
 )
 
 type pkcs8 struct {
@@ -100,7 +101,7 @@ type pkcs8 struct {
 	PrivateKey []byte
 }
 
-// parsePart reads one PEM block of TLS13_KEY_SHARES; nil for keys Go can't use (X448, brainpool, ML-KEM-512, ...).
+// parsePart reads one PEM block of TLS13_KEY_SHARES; nil for keys Go can't use (brainpool, ML-KEM-512, ...).
 func parsePart(b *pem.Block) kexPart {
 	switch b.Type {
 	case "EC PRIVATE KEY":
@@ -144,6 +145,12 @@ func parsePart(b *pem.Block) kexPart {
 			} else if k, err := mlkem.NewDecapsulationKey1024(seed); err == nil {
 				return mlkem1024Part{k}
 			}
+		case p.Algo.OID.Equal(oidX448):
+			var k []byte
+			if _, err := asn1.Unmarshal(p.PrivateKey, &k); err != nil || len(k) != 56 {
+				return nil
+			}
+			return x448Part{k}
 		case p.Algo.OID.Equal(oidDH):
 			var params struct{ P, G *big.Int }
 			var x *big.Int

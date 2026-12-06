@@ -45,8 +45,12 @@ func main() {
 	if err := sc.Certs(context.Background(), s); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs, %d certificates), %v\n",
-		d.Conns(), cipherConns, fsConns, d.Conns()-cipherConns-fsConns, time.Since(start).Round(time.Millisecond))
+	certConns := d.Conns() - cipherConns - fsConns
+	if err := sc.Defaults(context.Background(), s); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs, %d certificates, %d other server defaults), %v\n",
+		d.Conns(), cipherConns, fsConns, certConns, d.Conns()-cipherConns-fsConns-certConns, time.Since(start).Round(time.Millisecond))
 	if *rep == "" {
 		fmt.Print(strings.Join(append(describe(s), findings(fs.Findings(s))...), "\n"), "\n")
 		return
@@ -66,16 +70,11 @@ func main() {
 		want = append(want, findings(sr.Sections["fs"])...)
 	}
 	if len(sr.Sections["serverDefaults"]) > 0 {
-		// what other probes measure comes from the report for now
+		// the service (the HTTP probe is still to come) and the time of the scan, for expiry, come from the report
 		o := oracle.FromScanResult(sr)
-		s.Service, s.ClientAuth, s.ScanTime = o.Service, o.ClientAuth, o.ScanTime
-		got = append(got, findings(certFindings(serverdefaults.Findings(s, serverdefaults.DefaultOptions())))...)
-		want = append(want, findings(certFindings(sr.Sections["serverDefaults"]))...)
-		if s.SessionTicket {
-			// the lifetime of a TLS 1.3 session ticket from the certificate handshakes
-			got = append(got, fmt.Sprintf("ticket lifetime %d", s.TicketLifetime))
-			want = append(want, fmt.Sprintf("ticket lifetime %d", o.TicketLifetime))
-		}
+		s.Service, s.ScanTime = o.Service, o.ScanTime
+		got = append(got, findings(serverdefaults.Findings(s, serverdefaults.DefaultOptions()))...)
+		want = append(want, findings(sr.Sections["serverDefaults"])...)
 	}
 	diff := 0
 	for i := 0; i < len(got) || i < len(want); i++ {
@@ -91,22 +90,6 @@ func main() {
 	if diff > 0 {
 		os.Exit(1)
 	}
-}
-
-// certFindings leaves out the serverDefaults findings of probes still to come (extensions, resumption,
-// client authentication, ...).
-func certFindings(fs []report.Finding) []report.Finding {
-	var out []report.Finding
-	for _, f := range fs {
-		switch strings.Fields(f.ID)[0] {
-		case "TLS_extensions", "TLS_misses_extension_23", "TLS_session_ticket", "SSL_sessionID_support",
-			"sessionresumption_ticket", "sessionresumption_ID", "early_data", "TLS_timestamp",
-			"certificate_compression", "cert_compression", "clientAuth", "clientAuth_CA_list":
-			continue
-		}
-		out = append(out, f)
-	}
-	return out
 }
 
 // findings are report findings as lines: ID, severity, text (shortened).

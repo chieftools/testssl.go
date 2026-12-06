@@ -133,7 +133,7 @@ func (sc *Scan) certTLS12(ctx context.Context, s *model.Server, spec string, pro
 	}
 	list = append(list, SCSVRenegotiation)
 	send := func(p model.Protocol, extra []byte) (*Reply, error) {
-		r, err := sc.D.Hello(ctx, sc.Target.Addr, Hello{Version: versionByte[p], Ciphers: list, Mode: "all", Extra: extra, SNI: sni})
+		r, err := sc.send(ctx, Hello{Version: versionByte[p], Ciphers: list, Mode: "all", Extra: extra, SNI: sni})
 		if err != nil || !r.OK() || len(r.Certs) == 0 {
 			return nil, err
 		}
@@ -159,7 +159,8 @@ func (sc *Scan) certTLS12(ctx context.Context, s *model.Server, spec string, pro
 }
 
 // certTLS13 is get_server_certificate for a TLS 1.3 type. wait: finish the handshake and wait for a session
-// ticket, as s_client under hold_stdin does.
+// ticket, as s_client under hold_stdin does. testssl.sh collects the TLS extensions s_client prints even
+// when it got no certificate, those of its own hello only with one.
 func (sc *Scan) certTLS13(ctx context.Context, t tls13CertType, wait bool) (*Reply, error) {
 	var h ClientHello
 	if t.openssl != nil {
@@ -170,9 +171,19 @@ func (sc *Scan) certTLS13(ctx context.Context, t tls13CertType, wait bool) (*Rep
 		extra = append(extra, extension(0x000d, list16(t.socket))...)
 		h = Hello{Version: VersionTLS13, Ciphers: tls13CipherList, Mode: "all+", Extra: extra, SNI: sc.Target.SNI}
 	}
-	r, err := sc.D.Hello(ctx, sc.Target.Addr, h)
-	if err != nil || !r.Decrypted || len(r.Certs) == 0 {
+	r, err := sc.send(ctx, h)
+	if err != nil {
 		return nil, err
+	}
+	ok := r.Decrypted && len(r.Certs) > 0
+	switch {
+	case t.openssl != nil:
+		sc.seen.exts.addOpenSSL(r)
+	case ok:
+		sc.seen.exts.addSocket(r)
+	}
+	if !ok {
+		return nil, nil
 	}
 	return r, nil
 }
@@ -218,6 +229,8 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 			continue
 		}
 		got12[n] = true
+		sc.seen.exts.addSocket(r)
+		sc.noteSessionProto(r.Version)
 		if auth := certAuth(r.Cipher); auth != "" {
 			if specs[n+1] == "" && n < 7 {
 				specs[n+1] = without(specs[n], auth)
@@ -237,9 +250,13 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 			if r == nil {
 				continue
 			}
+			sc.noteSessionProto(r.Version)
 			if t.openssl != nil && wait {
 				// only the first lifetime counts; a server that sent no ticket in time won't for the next
 				ticket, wait = r.TicketLifetime, false
+				if ticket > 0 {
+					sc.seen.ticketReply, sc.seen.ticketLifetime = r, ticket
+				}
 			}
 			record(r, t.spec, false)
 		}
@@ -262,6 +279,7 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 			if noSNI == nil {
 				noSNI = r.Certs[0]
 			}
+			sc.noteSessionProto(r.Version)
 			if len(found) > 0 && !noSNIRelated(host, r.Certs[0], found[0].leaf) {
 				continue
 			}
@@ -271,7 +289,7 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 	// the certificate a client without SNI gets: plain s_client, so all suites and protocols
 	if sni != "" && len(found) > 0 && noSNI == nil {
 		h := OpenSSLHello{Version: VersionTLS13, Min: VersionTLS10, Range: true, TLS13: osslAllTLS13, Ciphers: osslAll, Decrypt: true}
-		r, err := sc.D.Hello(ctx, sc.Target.Addr, h)
+		r, err := sc.send(ctx, h)
 		if err != nil {
 			return err
 		}
@@ -298,6 +316,7 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 		}
 		if r != nil && r.OK() && r.SCT() {
 			f.ct = "TLS extension"
+			sc.seen.exts.addSocket(r)
 		}
 	}
 
@@ -356,7 +375,7 @@ func (sc *Scan) ctHello(ctx context.Context, f *certFound) (*Reply, error) {
 		for _, t := range tls13CertTypes {
 			if t.spec == f.spec {
 				extra = append(extra, extension(0x000d, list16(t.socket))...)
-				return sc.D.Hello(ctx, sc.Target.Addr, Hello{Version: VersionTLS13, Ciphers: ctTLS13Ciphers, Mode: "all", Extra: extra, SNI: sni})
+				return sc.send(ctx, Hello{Version: VersionTLS13, Ciphers: ctTLS13Ciphers, Mode: "all", Extra: extra, SNI: sni})
 			}
 		}
 		return nil, nil
@@ -365,7 +384,7 @@ func (sc *Scan) ctHello(ctx context.Context, f *certFound) (*Reply, error) {
 	if len(list) == 0 {
 		return nil, nil
 	}
-	return sc.D.Hello(ctx, sc.Target.Addr, Hello{Version: byte(f.version & 0xff), Ciphers: append(list, SCSVRenegotiation),
+	return sc.send(ctx, Hello{Version: byte(f.version & 0xff), Ciphers: append(list, SCSVRenegotiation),
 		Mode: "all", Extra: extra, SNI: sni})
 }
 

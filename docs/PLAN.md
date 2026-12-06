@@ -63,7 +63,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 |---|---|---|---|
 | Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
 | Groups and signature algorithms | ~30–100 | ~15–40 | measured in the lab: the same tests as testssl.sh's run_fs with as many connections, minus run_fs's second enumeration of the forward secret ciphers |
-| Certificates, resumption, no-SNI, HTTP | ~25 | ~7–20 | certificates measured in the lab: the same handshakes as testssl.sh (7–14), minus its SSLv3 retries. Resumption and HTTP still to come |
+| Certificates, resumption, no-SNI, HTTP | ~25 | ~8–25 | measured in the lab: certificates take the same handshakes as testssl.sh (7–14), minus its SSLv3 retries; the other server defaults (extensions, ticket, resumption, early data, compression, client auth, TLS time) 1–8 more, as most facts come from handshakes made anyway. HTTP still to come |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
 | **Total** | **~235** | **~45–75** | |
@@ -131,6 +131,19 @@ Each is ported faithfully, with a comment where it lives:
   answered, even one it knows is off (an SSLv3 hello to a TLS 1.2 server). Which TLS 1.3 certificate types
   go through s_client depends on the signature algorithms of the image's OpenSSL, matched by substring
   ("rsa" includes the rsa_pss_pss algorithms).
+- TLS_TIME is set by any ServerHello testssl.sh's parser reads, TLS 1.3 included: the guard
+  `[[ "$TLS_DIFFTIME_SET" || "$DEBUG" ]]` tests non-empty strings ("false", "0"), so it is always true. tls_time's
+  own hellos are skipped once TLS_TIME is set, and the time is compared with a random from much earlier in the
+  scan. A TLS 1.3-only server therefore gets "random" or an offset, never "None returned".
+- With TLS 1.3, `clientAuth` says "optional" even when the server requires a certificate: s_client finishes
+  the handshake before the server rejects it.
+- Session resumption by ticket says "not supported" without a ticket lifetime before it looks at client
+  authentication; with a lifetime and required client authentication it says the check couldn't be performed.
+- `TLS_EXTENSIONS` includes what s_client prints from the HelloRetryRequest, the CertificateRequest
+  (`signature algorithms/#13`, `certificate authorities/#47`) and the NewSessionTicket (`early_data/#42`),
+  under OpenSSL's names ("psk", "unknown" for signature_algorithms_cert). The ticket lifetime hint of 0 that
+  crypto/tls sends with TLS 1.2 is not printed, so such servers have "no -- no lifetime advertised".
+- testssl.sh's own hello leaves out NPN when the extra extensions include ALPN.
 - check_revocation_ocsp judges a stapled response only when some root store verified the chain and the
   server sent the issuer's certificate; without that there is no `cert_ocspRevoked` at all.
 - The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
@@ -152,8 +165,9 @@ Each is ported faithfully, with a comment where it lives:
    three lab servers. The rest of `run_fs` is done too (curves, KEMs, RFC 7919 groups, signature
    algorithms, with TLS 1.3 handshake decryption), identical on five. Certificates too (all key types,
    chains, OCSP staples, SCTs, the certificate without SNI, the TLS 1.3 session ticket), identical on
-   seven. Next: TLS extensions, resumption and the other server defaults probes, the HTTP request, the
-   vulnerability probes.
+   seven. The rest of the server defaults too (TLS extensions, tickets, resumption by ticket and ID with
+   TLS 1.2 and 1.3, early data, certificate compression, client authentication, TLS time), identical on
+   eighteen. Next: the HTTP request, the vulnerability probes.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

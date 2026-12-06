@@ -179,7 +179,9 @@ func (h Hello) Record() []byte {
 			add(0x002d, []byte{0x01, 0x01}) // psk_key_exchange_modes: psk_dhe_ke
 		}
 		add(0x0023, nil) // session_ticket
-		add(0x3374, nil) // next protocol negotiation
+		if !extra[0x0010] {
+			add(0x3374, nil) // next protocol negotiation, not with ALPN
+		}
 		if v >= VersionTLS12 {
 			if v <= VersionTLS12 {
 				add(0x000d, list16(sigAlgsTLS12))

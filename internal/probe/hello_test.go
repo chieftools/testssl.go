@@ -106,6 +106,7 @@ func TestHellosMatchTestssl(t *testing.T) {
 				}
 			}
 			hello.Status = strings.Contains(name, "-status")
+			hello.NoTicket = strings.Contains(name, "-no_ticket")
 			if strings.HasPrefix(name, "range") {
 				hello.Range, hello.Min = true, VersionTLS10
 				hello.DefaultSecLevel = strings.HasSuffix(name, "-default")
