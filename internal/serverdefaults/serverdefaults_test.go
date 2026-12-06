@@ -1,59 +1,22 @@
 package serverdefaults
 
 import (
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"math/big"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/testcert"
 )
 
 var now = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 
 var certChief = Options{DaysWarn1: 14, DaysWarn2: 7, DaysValidShortLived: 10}
 
-type issuer struct {
-	cert *x509.Certificate
-	key  crypto.Signer
-}
-
-func newCA(t *testing.T, name pkix.Name) issuer {
-	t.Helper()
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: name, NotBefore: now.Add(-24 * time.Hour), NotAfter: now.Add(3650 * 24 * time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, SubjectKeyId: []byte{1, 2, 3},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, _ := x509.ParseCertificate(der)
-	return issuer{c, key}
-}
-
-func issue(t *testing.T, ca issuer, tmpl *x509.Certificate, key crypto.Signer) []byte {
-	t.Helper()
-	if tmpl.SerialNumber == nil {
-		tmpl.SerialNumber = new(big.Int).SetBytes([]byte{0x05, 0x2d, 0xa5, 0x27, 0x29, 0x44, 0xff, 0xa1, 0x69, 0x27, 0x8a, 0x51, 0xf0, 0x0a, 0x10, 0xa2})
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, key.Public(), ca.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return der
-}
-
-func testCA(t *testing.T) issuer {
-	return newCA(t, pkix.Name{Country: []string{"NL"}, Organization: []string{"Test Org"}, CommonName: "Test CA"})
+func testCA(t *testing.T) testcert.CA {
+	return testcert.NewCA(t, pkix.Name{Country: []string{"NL"}, Organization: []string{"Test Org"}, CommonName: "Test CA"}, now)
 }
 
 func leafTemplate() *x509.Certificate {
@@ -143,9 +106,9 @@ func TestSessionAndClientAuth(t *testing.T) {
 
 func TestCertificate(t *testing.T) {
 	ca := testCA(t)
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key := testcert.ECKey(t)
 	s := server()
-	s.Certs = []model.Cert{{DER: issue(t, ca, leafTemplate(), key)}}
+	s.Certs = []model.Cert{{DER: ca.Issue(t, leafTemplate(), key)}}
 	check(t, s, map[string]string{
 		"cert_numbers":            "INFO 1",
 		"cert_signatureAlgorithm": "OK ECDSA with SHA256",
@@ -196,14 +159,14 @@ func TestCertificate(t *testing.T) {
 
 func TestChain(t *testing.T) {
 	ca := testCA(t)
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key := testcert.ECKey(t)
 	tmpl := leafTemplate()
 	tmpl.NotAfter = now.Add(-time.Hour) // expired
 	tmpl.OCSPServer = []string{"http://ocsp.example.com"}
 	tmpl.CRLDistributionPoints = []string{"http://crl1.example.com/a.crl", "http://crl2.example.com/a.crl"}
 	s := server()
 	// the server sends its self-signed CA along, which no store trusts
-	s.Certs = []model.Cert{{DER: issue(t, ca, tmpl, key), Intermediates: [][]byte{ca.cert.Raw}, Staple: "successful",
+	s.Certs = []model.Cert{{DER: ca.Issue(t, tmpl, key), Intermediates: [][]byte{ca.Cert.Raw}, Staple: "successful",
 		StapleRevoked: &model.Verdict{Severity: "OK", Finding: "not revoked"}}}
 	check(t, s, map[string]string{
 		"cert_chain_of_trust":               "CRITICAL failed (self signed CA in chain).",
@@ -234,13 +197,13 @@ func findingOf(s *model.Server, id string) string {
 }
 
 func TestKeyUsageAndLetsEncrypt(t *testing.T) {
-	le := newCA(t, pkix.Name{Country: []string{"US"}, Organization: []string{"Let's Encrypt"}, CommonName: "R12"})
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	le := testcert.NewCA(t, pkix.Name{Country: []string{"US"}, Organization: []string{"Let's Encrypt"}, CommonName: "R12"}, now)
+	key := testcert.RSAKey(t, 2048)
 	tmpl := leafTemplate()
 	tmpl.NotAfter = now.Add(5*24*time.Hour + time.Hour)
 	s := server()
 	s.Ciphers = append(s.Ciphers, model.OfferedCipher{Protocol: model.TLS12, Code: "9c"}) // AES128-GCM-SHA256, RSA key exchange
-	s.Certs = []model.Cert{{DER: issue(t, le, tmpl, key)}}
+	s.Certs = []model.Cert{{DER: le.Issue(t, tmpl, key)}}
 	check(t, s, map[string]string{
 		"cert_keySize":  "INFO RSA 2048 bits (exponent is 65537)",
 		"cert_keyUsage": "HIGH Certificate incorrectly used for key encipherment: 'Digital Signature'",
@@ -254,9 +217,9 @@ func TestKeyUsageAndLetsEncrypt(t *testing.T) {
 
 func TestChainNamesWindow(t *testing.T) {
 	// an issuer with only a CN: the 7 lines after "Issuer:" reach into the subject
-	root := newCA(t, pkix.Name{CommonName: "Root"})
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	der := issue(t, root, &x509.Certificate{Subject: pkix.Name{CommonName: "Inter"}, NotBefore: now, NotAfter: now.Add(time.Hour),
+	root := testcert.NewCA(t, pkix.Name{CommonName: "Root"}, now)
+	key := testcert.ECKey(t)
+	der := root.Issue(t, &x509.Certificate{Subject: pkix.Name{CommonName: "Inter"}, NotBefore: now, NotAfter: now.Add(time.Hour),
 		IsCA: true, BasicConstraintsValid: true}, key)
 	c, err := parse(der)
 	if err != nil {

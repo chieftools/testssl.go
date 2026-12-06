@@ -21,8 +21,6 @@ var (
 	cipherID   = regexp.MustCompile(`^cipher-(ssl2|ssl3|tls1|tls1_1|tls1_2|tls1_3)_x([0-9a-f]+)$`)
 	kxBits     = regexp.MustCompile(`^\S+\s+x[0-9a-f]+\s+\S+\s+(DH|ECDH|ECDH/MLKEM|RSA|ECDH/X25519MLKEM768)\s+(\d+)\s`)
 	certSuffix = regexp.MustCompile(`^(.*?)(?: <hostCert#(\d+)>)?$`)
-	keySize    = regexp.MustCompile(`^(\S+) (\d+) bits`)
-	storeCode  = regexp.MustCompile(`(\S+) (\([^)]*\))`)
 )
 
 var protoIDs = map[string]model.Protocol{
@@ -103,46 +101,6 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 			n, _ = strconv.Atoi(m[2])
 		}
 		switch id {
-		case "cert_keySize":
-			if k := keySize.FindStringSubmatch(f.Finding); k != nil {
-				c := cert(n)
-				c.KeyAlgo = k[1]
-				c.KeyBits, _ = strconv.Atoi(k[2])
-			}
-		case "cert_signatureAlgorithm":
-			c := cert(n)
-			c.SigSHA1 = strings.Contains(f.Finding, "SHA1")
-			c.SigMD2 = strings.Contains(f.Finding, "MD2")
-			c.SigMD5 = strings.Contains(f.Finding, "MD5")
-		case "cert_chain_of_trust":
-			c := cert(n)
-			switch {
-			case strings.HasPrefix(f.Finding, "Issuer removed"):
-				c.IssuerRemoved = true
-			case strings.HasPrefix(f.Finding, "failed "):
-				code := strings.TrimPrefix(f.Finding, "failed ")
-				code = code[:strings.LastIndex(code, ".")]
-				c.TrustIssues = append(c.TrustIssues, trustIssue(code))
-			case strings.HasPrefix(f.Finding, "Some certificate trust checks failed -> "):
-				failed, _, _ := strings.Cut(strings.TrimPrefix(f.Finding, "Some certificate trust checks failed -> "), ", OK ->")
-				matches := storeCode.FindAllStringSubmatch(failed, -1)
-				// notok_was is built by prepending, so the stores appear in reverse order of checking
-				for i := len(matches) - 1; i >= 0; i-- {
-					if !strings.Contains(matches[i][1], "Java") {
-						c.TrustIssues = append(c.TrustIssues, trustIssue(matches[i][2]))
-					}
-				}
-			}
-		case "cert_expirationStatus":
-			if f.Finding == "expired" {
-				cert(n).Expired = true
-			}
-		case "cert_caIssuers":
-			if f.Finding == "selfsigned" {
-				cert(n).SelfSigned = true
-			}
-		case "cert_fingerprintSHA256":
-			cert(n).FingerprintSHA256 = f.Finding
 		case "cert":
 			cert(n).DER = derFromOneLine(f.Finding)
 		case "cert_trust":
@@ -156,7 +114,12 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 				cert(n).Staple = "error: " + strings.TrimPrefix(f.Finding, "stapled OCSP response contained an error response from OCSP responder: ")
 			}
 		case "cert_ocspRevoked":
-			cert(n).StapleRevoked = &model.Verdict{Severity: f.Severity, Finding: f.Finding}
+			// after OCSP_stapling "offered" it is the verdict on the stapled response, else a --phone-out lookup
+			if c := cert(n); c.Staple == "successful" {
+				c.StapleRevoked = &model.Verdict{Severity: f.Severity, Finding: f.Finding}
+			} else if f.Finding == "revoked" {
+				c.Revoked = true
+			}
 		case "certificate_transparency":
 			if src := strings.TrimSuffix(strings.TrimPrefix(f.Finding, "yes ("), ")"); src != f.Finding && src != "certificate extension" {
 				cert(n).CTSource = src
@@ -170,12 +133,6 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 				c := cert(n)
 				c.Intermediates = append(c.Intermediates, derFromOneLine(f.Finding))
 			}
-		}
-		if id == "cert_trust" && strings.HasPrefix(f.Finding, "certificate does not match supplied URI") {
-			cert(n).NameMismatch = true
-		}
-		if id == "cert_ocspRevoked" && f.Finding == "revoked" {
-			cert(n).Revoked = true
 		}
 	}
 	for _, n := range order {
@@ -323,13 +280,6 @@ func readGroups(s *model.Server, sr *report.ScanResult) {
 			s.DHBits, _ = strconv.Atoi(m[1] + m[2])
 		}
 	}
-}
-
-func trustIssue(code string) model.TrustIssue {
-	if strings.Contains(code, "chain incomplete") {
-		return model.TrustIssue{Code: code, Cap: "B"}
-	}
-	return model.TrustIssue{Code: code, Cap: "T"}
 }
 
 var dhBits = regexp.MustCompile(`\((\d+) bits\)|ffdhe(\d+)`)

@@ -129,8 +129,8 @@ func trustText(code int, hasDNS bool) string {
 	return ""
 }
 
-// trust writes cert_trust and cert_trust_wildcard.
-func trust(s *model.Server, c *cert, sniUsed bool, cnNoSNI string, http bool, postfix string) []report.Finding {
+// trust writes cert_trust and cert_trust_wildcard, and returns the result of the comparison with SNI.
+func trust(s *model.Server, c *cert, sniUsed bool, cnNoSNI string, http bool, postfix string) ([]report.Finding, int) {
 	sni, hasDNS := compareName(s.Hostname, c.identity())
 	text := trustText(sni, hasDNS)
 	sev := "OK"
@@ -174,7 +174,7 @@ func trust(s *model.Server, c *cert, sniUsed bool, cnNoSNI string, http bool, po
 	if sni&128 != 0 || nosni&128 != 0 {
 		out = append(out, finding("cert_trust_wildcard"+postfix, "LOW", "trust is via wildcard"))
 	}
-	return out
+	return out, sni
 }
 
 // WildcardTrust reports whether matching the host name against the names flags the certificate as a wildcard

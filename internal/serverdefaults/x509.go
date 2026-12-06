@@ -368,7 +368,7 @@ func (c *cert) key() (algo string, bits int, detail string) {
 		if strings.HasPrefix(name, "ML-DSA") {
 			return "ML-DSA", map[string]int{"ML-DSA-44": 2560, "ML-DSA-65": 4032, "ML-DSA-87": 4896}[name], ""
 		}
-		return "SLH-DSA", 0, ""
+		return "SLH-DSA", map[string]int{"128": 32, "192": 48, "256": 64}[name[len(name)-4:len(name)-1]], ""
 	}
 	return "", 0, ""
 }

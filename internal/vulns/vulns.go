@@ -7,6 +7,7 @@ import (
 	"github.com/chieftools/testssl.go/internal/ciphers"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
+	"github.com/chieftools/testssl.go/internal/serverdefaults"
 )
 
 type check struct{ id, cve, cwe string }
@@ -351,14 +352,7 @@ func freakFinding(s *model.Server, t13 bool) report.Finding {
 const censys = "https://search.censys.io/search?resource=hosts&virtual_hosts=INCLUDE&q="
 
 func drownFindings(s *model.Server) []report.Finding {
-	// the fingerprint of the first RSA certificate (RSA_CERT_FINGERPRINT_SHA2)
-	fp := ""
-	for _, c := range s.Certs {
-		if strings.Contains(strings.ToLower(c.KeyAlgo), "rsa") {
-			fp = strings.TrimPrefix(c.FingerprintSHA256, "SHA256 ")
-			break
-		}
-	}
+	fp := serverdefaults.RSAFingerprint(s) // RSA_CERT_FINGERPRINT_SHA2
 	url := censys + fp
 	if s.Offers(model.SSLv2) {
 		n := len(s.CiphersFor(model.SSLv2))

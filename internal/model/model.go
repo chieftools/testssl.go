@@ -94,28 +94,14 @@ type OfferedCipher struct {
 }
 
 // Cert is one of the server's certificates (testssl.sh's <hostCert#N>).
+//
+// Everything testssl.sh says about the certificate itself (key, signature, names, trust, expiry) is derived
+// from DER by internal/serverdefaults; only what the handshakes and lookups showed is kept here.
 type Cert struct {
-	// KeyAlgo is testssl.sh's short key algorithm: "RSA", "EC", "DSA", "DH", "EdDSA", "ML-DSA", "SLH-DSA".
-	KeyAlgo string
-	KeyBits int
-
-	SigSHA1, SigMD2, SigMD5 bool
-	RSAExponent1            bool
-
-	NameMismatch bool
-	Expired      bool
-	SelfSigned   bool
-	// IssuerRemoved: the issuer was actively removed from root stores (e.g. TrustCor).
-	IssuerRemoved bool
-	// TrustIssues are the chain of trust problems testssl.sh rates, in the order found. Each is the code
-	// testssl.sh puts in the grade cap reason, e.g. "(chain incomplete)", with the cap it causes ("B" or "T").
-	TrustIssues []TrustIssue
-	// Revocation problems from the CRL or OCSP check.
+	// Revoked and RevocationIssue are the results of looking up the CRL and OCSP URIs (testssl.sh does that
+	// with --phone-out only): revoked, or the problem the lookup ran into.
 	Revoked         bool
 	RevocationIssue string
-
-	// FingerprintSHA256 as testssl.sh writes it in cert_fingerprintSHA256 (upper case hex).
-	FingerprintSHA256 string
 
 	// DER is the certificate, Intermediates the certificates the server sent after it, in the order sent.
 	DER           []byte
@@ -140,12 +126,6 @@ type Identity struct {
 	// way OpenSSL prints them.
 	DNSNames []string
 	IPs      []string
-}
-
-// TrustIssue is a chain of trust problem.
-type TrustIssue struct {
-	Code string
-	Cap  string
 }
 
 // HSTSWarning is the rating warning caused by the HSTS header, empty if none.

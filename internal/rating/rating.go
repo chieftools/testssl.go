@@ -14,6 +14,7 @@ import (
 	"github.com/chieftools/testssl.go/internal/fs"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
+	"github.com/chieftools/testssl.go/internal/serverdefaults"
 )
 
 const (
@@ -143,42 +144,13 @@ func collect(s *model.Server) *state {
 		st.setCap("B", "Forward Secrecy (FS) is not supported")
 	}
 
-	// run_server_defaults, per certificate
-	for _, c := range s.Certs {
-		for _, ti := range c.TrustIssues {
-			st.setCap(ti.Cap, "Issues with chain of trust "+ti.Code)
+	// run_server_defaults: certificate_info per certificate, derived from the certificates themselves
+	for _, cr := range serverdefaults.Rating(s) {
+		if cr.KeyAlgo != "" {
+			st.keyScore(cr.KeyAlgo, cr.KeyBits)
 		}
-		if c.SigSHA1 {
-			st.setCap("T", "Uses SHA1 algorithm")
-		}
-		if c.SigMD2 {
-			st.setCap("F", "Supports a insecure signature (MD2)")
-		}
-		if c.SigMD5 {
-			st.setCap("F", "Supports a insecure signature (MD5)")
-		}
-		if c.KeyAlgo != "" {
-			st.keyScore(c.KeyAlgo, c.KeyBits)
-		}
-		if c.RSAExponent1 {
-			st.setCap("F", "RSA certificate uses exponent of 1")
-		}
-		if c.NameMismatch {
-			st.setCap("M", "Domain name mismatch")
-		}
-		if c.IssuerRemoved {
-			st.setCap("T", "Untrusted certificate chain")
-		}
-		if c.Expired {
-			st.setCap("T", "Certificate expired")
-		}
-		if c.SelfSigned {
-			st.setCap("T", "Self-signed certificate")
-		}
-		if c.Revoked {
-			st.setCap("T", "Certificate revoked")
-		} else if c.RevocationIssue != "" {
-			st.setCap("T", "Issues with certificate "+c.RevocationIssue)
+		for _, c := range cr.Caps {
+			st.setCap(c.Grade, c.Reason)
 		}
 	}
 

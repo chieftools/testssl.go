@@ -15,14 +15,16 @@ import (
 
 const secsADay = 86400
 
-// certInfo is certificate_info for certificate number n (1-based) of total.
-func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []report.Finding {
+// certInfo is certificate_info for certificate number n (1-based) of total. It also fills r with what the
+// certificate means for the rating.
+func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options, r *CertRating) []report.Finding {
 	postfix := ""
 	if total > 1 {
 		postfix = fmt.Sprintf(" <hostCert#%d>", n)
 	}
 	var out []report.Finding
 	add := func(id, sev, text string) { out = append(out, finding(id+postfix, sev, text)) }
+	setCap := func(grade, reason string) { r.Caps = append(r.Caps, Cap{grade, reason}) }
 	c, err := parse(mc.DER)
 	if err != nil {
 		return nil
@@ -31,8 +33,20 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 
 	sev, text := c.sigAlgo()
 	add("cert_signatureAlgorithm", sev, text)
+	switch {
+	case strings.HasSuffix(text, "SHA1") || strings.HasPrefix(text, "SHA1 "):
+		setCap("T", "Uses SHA1 algorithm")
+	case text == "MD2" || text == "MD5":
+		setCap("F", "Supports a insecure signature ("+text+")")
+	}
 	sev, text = keySize(c)
 	add("cert_keySize", sev, text)
+	if algo, bits, detail := c.key(); algo != "" {
+		r.KeyAlgo, r.KeyBits = algo, bits // set_key_str_score
+		if algo == "RSA" && detail == " (exponent is 1)" {
+			setCap("F", "RSA certificate uses exponent of 1")
+		}
+	}
 	keyUsage(c, certTypes(s, c), add)
 	if eku := c.extKeyUsage(); eku == "" {
 		add("cert_extKeyUsage", "INFO", "No server extended key usage information")
@@ -108,10 +122,15 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 	issuerC := awkField(c.issuer, " C=", 1)
 	issuerDC := awkField(c.issuer, "DC=", 1)
 
-	out = append(out, trust(s, c, sniUsed, cnNoSNI, http, postfix)...)
+	trusted, sniTrust := trust(s, c, sniUsed, cnNoSNI, http, postfix)
+	out = append(out, trusted...)
+	if sniTrust%128 == 0 {
+		setCap("M", "Domain name mismatch")
+	}
 
 	if regexp.MustCompile(`^TrustCor Systems`).MatchString(issuerO) {
 		add("cert_chain_of_trust", "CRITICAL", "Issuer removed from one or more root stores ("+issuerO+")")
+		setCap("T", "Untrusted certificate chain")
 	} else {
 		var untrusted []*x509.Certificate
 		for _, der := range mc.Intermediates {
@@ -119,8 +138,9 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 				untrusted = append(untrusted, ic)
 			}
 		}
-		sev, text := chainOfTrust(c.x, untrusted, s.ScanTime)
+		sev, text, caps := chainOfTrust(c.x, untrusted, s.ScanTime)
 		add("cert_chain_of_trust", sev, text)
+		r.Caps = append(r.Caps, caps...)
 	}
 
 	if isEV(c) {
@@ -129,7 +149,9 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 		add("cert_certificatePolicies_EV", "INFO", "no")
 	}
 
-	expiration(c, issuerO, s.ScanTime, opt, add)
+	if expiration(c, issuerO, s.ScanTime, opt, add) {
+		setCap("T", "Certificate expired")
+	}
 
 	if vis := c.etsiVisibility(); len(vis) == 0 {
 		add("cert_eTLS", "INFO", "not present")
@@ -139,7 +161,13 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 		}
 	}
 
-	// the revocation lookups of the CRL and OCSP URIs (cert_crlRevoked, cert_ocspRevoked) need --phone-out
+	// the revocation lookups of the CRL and OCSP URIs (cert_crlRevoked, cert_ocspRevoked) need --phone-out;
+	// their results are measured facts
+	if mc.Revoked {
+		setCap("T", "Certificate revoked")
+	} else if mc.RevocationIssue != "" {
+		setCap("T", "Issues with certificate "+mc.RevocationIssue)
+	}
 	if len(c.x.CRLDistributionPoints) == 0 {
 		add("cert_crlDistributionPoints", "INFO", "--")
 	} else {
@@ -165,6 +193,9 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 		stapled = true
 		if mc.StapleRevoked != nil {
 			add("cert_ocspRevoked", mc.StapleRevoked.Severity, mc.StapleRevoked.Finding)
+			if mc.StapleRevoked.Finding == "revoked" {
+				setCap("T", "Certificate revoked")
+			}
 		}
 	default:
 		add("OCSP_stapling", "WARN", "stapled OCSP response contained an error response from OCSP responder: "+strings.TrimPrefix(mc.Staple, "error: "))
@@ -204,6 +235,7 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options) []repo
 	// cn still carries get_cn_from_cert's trailing space, so this comparison only matches a subject without CN
 	if issuerCN == cn {
 		add("cert_caIssuers", "CRITICAL", "selfsigned")
+		setCap("T", "Self-signed certificate")
 	} else {
 		text := issuerCN
 		if issuerO == "" && issuerDC != "" {
@@ -418,8 +450,9 @@ func isEV(c *cert) bool {
 	return len(c.x.PolicyIdentifiers) > 0 && evPolicies[c.x.PolicyIdentifiers[0].String()]
 }
 
-// expiration writes cert_expirationStatus, cert_notBefore, cert_notAfter and cert_extlifeSpan.
-func expiration(c *cert, issuerO string, now time.Time, opt Options, add func(id, sev, text string)) {
+// expiration writes cert_expirationStatus, cert_notBefore, cert_notAfter and cert_extlifeSpan, and reports
+// whether the certificate has expired.
+func expiration(c *cert, issuerO string, now time.Time, opt Options, add func(id, sev, text string)) (expired bool) {
 	start := c.x.NotBefore.UTC().Truncate(time.Minute)
 	end := c.x.NotAfter.UTC().Truncate(time.Minute)
 	days2expire := int64(end.Sub(now).Seconds()) / secsADay
@@ -433,7 +466,7 @@ func expiration(c *cert, issuerO string, now time.Time, opt Options, add func(id
 	sev, text := "OK", ""
 	switch {
 	case willExpire(1):
-		sev, text = "CRITICAL", "expired"
+		sev, text, expired = "CRITICAL", "expired", true
 	case diff > 0 && diff <= secsADay*int64(opt.DaysValidShortLived):
 		if diff > secsADay && willExpire(secsADay) {
 			sev, text = "HIGH", "short-lived cert, expires < 24h"
@@ -469,6 +502,7 @@ func expiration(c *cert, issuerO string, now time.Time, opt Options, add func(id
 	default:
 		add("cert_extlifeSpan", "OK", "certificate has no extended life time according to browser forum")
 	}
+	return expired
 }
 
 // orderingProblem: some certificate the server sent isn't the issuer of the one before it.

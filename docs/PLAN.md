@@ -127,9 +127,9 @@ Each is ported faithfully, with a comment where it lives:
    comes from them). Forward secrecy done (99.43% of the reports of the current 3.3dev; the rating's FS cap
    now comes from it). Server defaults done (99.62% of the reports of the current 3.3dev): certificate
    findings are derived from the certificates themselves, chain of trust included, against the root stores
-   testssl.sh ships. Client simulation predictor at 97.6%. Next: derive the rating's certificate facts (key,
-   signature, trust, expiry) from the same code instead of reading them from the report, then the probe
-   engine.
+   testssl.sh ships. The rating's certificate caps and key score, and DROWN's RSA fingerprint, come from
+   the same code (`serverdefaults.Rating`), so the model holds only the certificates as sent and the
+   revocation lookups. Client simulation predictor at 97.6%. Next: the probe engine.
 2. **Probe engine** against lab targets: protocol and cipher enumeration, groups, certificates.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).

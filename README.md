@@ -47,6 +47,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/serverdefaults` | the server defaults section: session handling, client auth, and everything `certificate_info` says about each certificate, chain of trust included |
 | `internal/vulns` | the vulnerabilities section, and which of its checks need a probe |
 | `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, negotiation prediction |
+| `internal/testcert` | test tooling: a CA and the certificates it issues |
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report, and upgrade old reports to current texts (`drift.go`) |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |
 | `cmd/genlists` | generate Go from the cipher lists in `upstream/testssl.sh` |

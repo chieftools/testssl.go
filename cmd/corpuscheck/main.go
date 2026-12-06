@@ -184,7 +184,9 @@ func main() {
 	for id := range mismatch {
 		ids = append(ids, id)
 	}
-	sort.Slice(ids, func(i, j int) bool { return mismatch[ids[i]] > mismatch[ids[j]] })
+	sort.Slice(ids, func(i, j int) bool {
+		return mismatch[ids[i]] > mismatch[ids[j]] || mismatch[ids[i]] == mismatch[ids[j]] && ids[i] < ids[j]
+	})
 	for _, id := range ids {
 		fmt.Printf("  %-34s %5d\n", id, mismatch[id])
 		for _, ex := range shown[id] {

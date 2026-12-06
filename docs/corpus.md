@@ -2,7 +2,10 @@
 
 The corpus is a directory of testssl.sh JSON reports of real servers. It is the test oracle for everything
 testssl.go derives from its server model: for each report, `internal/oracle` rebuilds the model from the
-findings, testssl.go computes the findings again, and the result has to equal what testssl.sh wrote.
+findings, testssl.go computes the findings again, and the result has to equal what testssl.sh wrote. The
+oracle reads only measured facts. Everything about a certificate is derived again from the certificate
+itself (the `cert` and `intermediate_cert` findings hold the PEM), so the rating check also tests the
+certificate code: key size, signature, chain of trust, expiry and name match.
 
 Any directory of testssl.sh 3.3dev JSON reports (`--jsonfile-pretty`) works; the latest scan per IP address
 makes a useful set. Ours are reports of scans that Cert Chief, the TLS monitoring service testssl.go was
@@ -18,7 +21,7 @@ compares only reports from after the last upstream change that matters here (e86
 
 | Check | All 3.3dev reports | Since 2026-12-04 |
 |---|---|---|
-| Rating section (`-section rating`) | 2,375 of 2,379 (99.83%) | 1,058 of 1,059 (99.91%) |
+| Rating section (`-section rating`) | 2,375 of 2,379 (99.83%) | 1,057 of 1,059 (99.81%) |
 | Cipher categories (`-section ciphers`) | 2,379 of 2,379 (100%) | 1,059 of 1,059 (100%) |
 | Forward secrecy (`-section fs`) | 2,197 of 2,379 (92.35%) | 1,053 of 1,059 (99.43%) |
 | Server defaults (`-section serverdefaults`) | 1,059 of 2,379 (44.5%), 2,364 (99.37%) without two older-version changes | 1,055 of 1,059 (99.62%) |

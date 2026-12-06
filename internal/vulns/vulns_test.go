@@ -1,12 +1,26 @@
 package vulns
 
 import (
+	"crypto"
+	"crypto/sha256"
+	"crypto/x509/pkix"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
+	"github.com/chieftools/testssl.go/internal/testcert"
 )
+
+func cert(t *testing.T, key crypto.Signer) model.Cert {
+	now := time.Now()
+	ca := testcert.NewCA(t, pkix.Name{CommonName: "Test CA"}, now)
+	return model.Cert{DER: ca.Issue(t, testcert.Leaf("example.com", now.Add(-time.Hour), now.Add(time.Hour)), key)}
+}
+
+func sha256Hex(der []byte) string { return fmt.Sprintf("%X", sha256.Sum256(der)) }
 
 func protocols(offered ...model.Protocol) map[model.Protocol]model.Offer {
 	m := map[model.Protocol]model.Offer{}
@@ -28,13 +42,13 @@ func offer(p model.Protocol, codes ...string) []model.OfferedCipher {
 }
 
 // legacy is a server from 2010: SSLv2 to TLS 1.0, RC4, 3DES, export ciphers, no cipher order.
-func legacy() *model.Server {
+func legacy(t *testing.T) *model.Server {
 	s := &model.Server{
 		Service:     "HTTP",
 		Port:        443,
 		Protocols:   protocols(model.SSLv2, model.SSLv3, model.TLS10),
 		Order:       map[model.Protocol]model.CipherOrder{model.SSLv3: model.OrderClient, model.TLS10: model.OrderClient},
-		Certs:       []model.Cert{{KeyAlgo: "RSA", KeyBits: 1024, FingerprintSHA256: "ABCDEF"}},
+		Certs:       []model.Cert{cert(t, testcert.RSAKey(t, 1024))},
 		Extensions:  []string{"renegotiation info/#65281", "session ticket/#35"},
 		HTTPHeaders: true,
 		HTTPServer:  "Server: Apache/2.2.3 (CentOS)",
@@ -46,13 +60,13 @@ func legacy() *model.Server {
 }
 
 // modern is a TLS 1.2 + 1.3 server with ECDHE AEAD ciphers only.
-func modern() *model.Server {
+func modern(t *testing.T) *model.Server {
 	s := &model.Server{
 		Service:    "HTTP",
 		Port:       443,
 		Protocols:  protocols(model.TLS12, model.TLS13),
 		Order:      map[model.Protocol]model.CipherOrder{model.TLS12: model.OrderServer},
-		Certs:      []model.Cert{{KeyAlgo: "EC", KeyBits: 256, FingerprintSHA256: "0123"}},
+		Certs:      []model.Cert{cert(t, testcert.ECKey(t))},
 		Extensions: []string{"server name/#0", "EC point formats/#11", "session ticket/#35"},
 	}
 	s.Ciphers = append(s.Ciphers, offer(model.TLS12, "c02b", "c02f", "cca9")...)
@@ -87,14 +101,14 @@ func expect(t *testing.T, fs []report.Finding, want map[string]string) {
 }
 
 func TestLegacyServer(t *testing.T) {
-	s := legacy()
+	s := legacy(t)
 	fs := Findings(s)
 	expect(t, fs, map[string]string{
 		"heartbleed":     "OK not vulnerable, no heartbeat extension",
 		"POODLE_SSL":     "HIGH VULNERABLE, uses SSLv3+CBC",
 		"SWEET32":        "LOW uses 64 bit block ciphers for SSLv2 and above",
 		"FREAK":          "CRITICAL VULNERABLE, uses EXPORT RSA ciphers",
-		"DROWN":          "CRITICAL VULNERABLE, SSLv2 offered with 2 ciphers. Make sure you don't use this certificate elsewhere, see " + censys + "ABCDEF",
+		"DROWN":          "CRITICAL VULNERABLE, SSLv2 offered with 2 ciphers. Make sure you don't use this certificate elsewhere, see " + censys + sha256Hex(s.Certs[0].DER),
 		"DROWN_hint":     "",
 		"LOGJAM":         "OK not vulnerable, no DH EXPORT ciphers,",
 		"BEAST_CBC_SSL3": "MEDIUM AES128-SHA DES-CBC3-SHA",
@@ -116,7 +130,7 @@ func TestLegacyServer(t *testing.T) {
 }
 
 func TestServerOrderBEAST(t *testing.T) {
-	s := legacy()
+	s := legacy(t)
 	s.Protocols[model.TLS12] = model.Offered
 	s.Order[model.TLS10] = model.OrderServer
 	expect(t, Findings(s), map[string]string{
@@ -128,7 +142,7 @@ func TestServerOrderBEAST(t *testing.T) {
 }
 
 func TestModernServer(t *testing.T) {
-	s := modern()
+	s := modern(t)
 	fs := Findings(s)
 	expect(t, fs, map[string]string{
 		"heartbleed":           "OK not vulnerable, no heartbeat extension",
@@ -156,7 +170,7 @@ func TestModernServer(t *testing.T) {
 }
 
 func TestDHGroup(t *testing.T) {
-	s := modern()
+	s := modern(t)
 	s.Ciphers = append(s.Ciphers, offer(model.TLS12, "9e")...) // DHE-RSA-AES128-GCM-SHA256
 	for _, tc := range []struct {
 		group string
@@ -177,7 +191,7 @@ func TestDHGroup(t *testing.T) {
 }
 
 func TestTLS13Only(t *testing.T) {
-	s := modern()
+	s := modern(t)
 	s.Protocols[model.TLS12] = model.NotOffered
 	s.Ciphers = s.CiphersFor(model.TLS13)
 	fs := Findings(s)

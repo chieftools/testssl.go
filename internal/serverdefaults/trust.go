@@ -16,14 +16,27 @@ import (
 // storeNames are the root stores of etc/*.pem in the order bash's glob lists them.
 var storeNames = []string{"Apple", "Java", "Linux", "Microsoft", "Mozilla"}
 
+// Store is a root store testssl.sh checks the chain of trust against.
+type Store struct {
+	Name  string
+	Roots []*x509.Certificate
+}
+
+// RootStores returns the stores in the order testssl.sh checks them: the ones in upstream/etc. Tests in other
+// packages replace it to trust a CA of their own (see internal/testcert).
+var RootStores = func() []Store {
+	storesOnce.Do(loadStores)
+	return stores
+}
+
 var (
 	storesOnce sync.Once
-	stores     map[string][]*x509.Certificate
+	stores     []Store
 )
 
 func loadStores() {
-	stores = map[string][]*x509.Certificate{}
 	for _, name := range storeNames {
+		st := Store{Name: name}
 		rest := upstream.MustRead(name + ".pem")
 		for {
 			var block *pem.Block
@@ -31,9 +44,10 @@ func loadStores() {
 				break
 			}
 			if c, err := x509.ParseCertificate(block.Bytes); err == nil {
-				stores[name] = append(stores[name], c)
+				st.Roots = append(st.Roots, c)
 			}
 		}
+		stores = append(stores, st)
 	}
 }
 
@@ -74,34 +88,46 @@ func retcodeText(code int) string {
 }
 
 // chainOfTrust is determine_trust: `openssl verify -trusted_first -purpose sslserver` against each store.
-func chainOfTrust(leaf *x509.Certificate, untrusted []*x509.Certificate, now time.Time) (sev, text string) {
-	storesOnce.Do(loadStores)
-	codes := make([]int, len(storeNames))
+// caps are the grade caps it sets.
+func chainOfTrust(leaf *x509.Certificate, untrusted []*x509.Certificate, now time.Time) (sev, text string, caps []Cap) {
+	all := RootStores()
+	codes := make([]int, len(all))
 	allOK, someOK := true, false
-	for i, name := range storeNames {
-		codes[i] = verify(leaf, untrusted, stores[name], now)
+	for i, st := range all {
+		codes[i] = verify(leaf, untrusted, st.Roots, now)
 		if codes[i] == 0 {
 			someOK = true
 		} else {
 			allOK = false
 		}
 	}
+	trustCap := func(code string) Cap {
+		if strings.Contains(code, "chain incomplete") {
+			return Cap{"B", "Issues with chain of trust " + code}
+		}
+		return Cap{"T", "Issues with chain of trust " + code}
+	}
 	if allOK {
-		return "OK", "passed."
+		return "OK", "passed.", nil
 	}
 	if !someOK {
-		return "CRITICAL", "failed " + retcodeText(codes[0]) + "."
+		code := retcodeText(codes[0])
+		return "CRITICAL", "failed " + code + ".", []Cap{trustCap(code)}
 	}
-	// both lists are built by prepending
+	// both lists are built by prepending; failures with Java's store don't cap the grade
 	var okWas, notOKWas string
-	for i, name := range storeNames {
+	for i, st := range all {
 		if codes[i] == 0 {
-			okWas = name + " " + okWas
-		} else {
-			notOKWas = name + " " + retcodeText(codes[i]) + " " + notOKWas
+			okWas = st.Name + " " + okWas
+			continue
+		}
+		code := retcodeText(codes[i])
+		notOKWas = st.Name + " " + code + " " + notOKWas
+		if !strings.Contains(st.Name, "Java") {
+			caps = append(caps, trustCap(code))
 		}
 	}
-	return "CRITICAL", strings.TrimSpace("Some certificate trust checks failed -> " + notOKWas + " , OK -> " + okWas)
+	return "CRITICAL", strings.TrimSpace("Some certificate trust checks failed -> " + notOKWas + " , OK -> " + okWas), caps
 }
 
 // verify builds the chain like OpenSSL's build_chain with trusted_first, then checks purposes and validity

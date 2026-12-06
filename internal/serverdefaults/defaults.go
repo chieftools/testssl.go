@@ -98,7 +98,7 @@ func Findings(s *model.Server, opt Options) []report.Finding {
 	}
 	add("cert_numbers", "INFO", fmt.Sprint(len(s.Certs)))
 	for i := range s.Certs {
-		out = append(out, certInfo(s, &s.Certs[i], i+1, len(s.Certs), opt)...)
+		out = append(out, certInfo(s, &s.Certs[i], i+1, len(s.Certs), opt, &CertRating{})...)
 	}
 	return out
 }
