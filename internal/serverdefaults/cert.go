@@ -1,6 +1,7 @@
 package serverdefaults
 
 import (
+	"bytes"
 	"crypto/x509"
 	"fmt"
 	"regexp"
@@ -128,19 +129,21 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options, r *Cer
 		setCap("M", "Domain name mismatch")
 	}
 
+	var untrusted []*x509.Certificate
+	for _, der := range mc.Intermediates {
+		if ic, err := x509.ParseCertificate(der); err == nil {
+			untrusted = append(untrusted, ic)
+		}
+	}
+	goodBundle := false // testssl.sh's GOOD_CA_BUNDLE is set: a root store verified the chain
 	if regexp.MustCompile(`^TrustCor Systems`).MatchString(issuerO) {
 		add("cert_chain_of_trust", "CRITICAL", "Issuer removed from one or more root stores ("+issuerO+")")
 		setCap("T", "Untrusted certificate chain")
 	} else {
-		var untrusted []*x509.Certificate
-		for _, der := range mc.Intermediates {
-			if ic, err := x509.ParseCertificate(der); err == nil {
-				untrusted = append(untrusted, ic)
-			}
-		}
-		sev, text, caps := chainOfTrust(c.x, untrusted, s.ScanTime)
+		sev, text, caps, good := chainOfTrust(c.x, untrusted, s.ScanTime)
 		add("cert_chain_of_trust", sev, text)
 		r.Caps = append(r.Caps, caps...)
+		goodBundle = good
 	}
 
 	if isEV(c) {
@@ -191,9 +194,13 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options, r *Cer
 	case mc.Staple == "successful":
 		add("OCSP_stapling", "OK", "offered")
 		stapled = true
-		if mc.StapleRevoked != nil {
-			add("cert_ocspRevoked", mc.StapleRevoked.Severity, mc.StapleRevoked.Finding)
-			if mc.StapleRevoked.Finding == "revoked" {
+		v := mc.StapleRevoked
+		if mc.StapleDER != nil {
+			v = stapleVerdict(c.x, untrusted, mc.StapleDER, goodBundle)
+		}
+		if v != nil {
+			add("cert_ocspRevoked", v.Severity, v.Finding)
+			if v.Finding == "revoked" {
 				setCap("T", "Certificate revoked")
 			}
 		}
@@ -213,6 +220,9 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options, r *Cer
 	add("DNS_CAArecord", "INFO", "not checked IP address scan, no domain to query")
 
 	ct := mc.CTSource
+	if bytes.Contains(mc.StapleDER, oidOCSPSCTDER) {
+		ct = "OCSP extension"
+	}
 	if _, ok := c.hasExtension(oidSCT); ok {
 		ct = "certificate extension"
 	}

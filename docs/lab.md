@@ -107,6 +107,48 @@ What run_fs sends, as the log shows:
   AES-GCM and ChaCha20-Poly1305. In this "all+" mode testssl.sh offers no certificate compression, as
   the image's OpenSSL has no zlib.
 
+## Certificates (run_server_defaults)
+
+`probecheck` also measures the certificates (`Scan.Certs`) and compares the certificate findings of
+`serverDefaults` with a `testssl.sh -S` report (`--ip 127.0.0.1` with a host name, as Cert Chief runs it);
+the findings of probes still to come (extensions, resumption, client authentication) are left out. Two
+more servers, with certificates from a small lab CA:
+
+- **6:** OpenSSL 3.5, an RSA and an EC certificate, each with the intermediate, a stapled OCSP response, and
+  an SCT extension on the RSA certificate (`-serverinfo`).
+- **7:** TLS 1.3 only, an EC certificate for `lab.test` and another one for clients without SNI.
+
+All seven servers give identical findings: number and order of certificates, chains, OCSP stapling,
+"yes (TLS extension)" for certificate transparency, the CN a client without SNI gets (from a TLS 1.3
+handshake on server 7), and the session ticket lifetime.
+
+| Server | certificate handshakes, testssl.go | testssl.sh in a full scan |
+|---|---|---|
+| 1 (defaults, RSA + EC) | 13 | 14 |
+| 6 (RSA + EC, staple, SCT) | 13 | 14 |
+| 7 (TLS 1.3 only) | 7 | 9 |
+
+testssl.sh retries the last protocol of its TLS 1.2 loop without status_request when no protocol
+answered, even a protocol it knows is off: an SSLv3 hello to servers without SSLv3. testssl.go skips it.
+
+What run_server_defaults sends:
+
+- **TLS 1.2 and lower**, testssl.sh's own hello with status_request and signed_certificate_timestamp: one
+  cipher list for RSA, one for all other authentications; the suite the server picks names the key, and
+  the next handshake leaves that authentication out, until nothing answers.
+- **TLS 1.3, by signature algorithm.** For RSA, ECDSA, EdDSA and ML-DSA testssl.sh runs `s_client -tls1_3
+  -sigalgs <the algorithms of its OpenSSL whose name contains rsa, ecdsa, ed, mldsa> -status`; without a
+  cipher option that hello has the default security level, so four suites and no SHA-1 or SHA-224
+  algorithms. s_client completes the handshake and waits up to 2 s for a session ticket, where the
+  ticket lifetime comes from; testssl.go finishes the handshake the same way. SM2 and SLH-DSA go through
+  testssl.sh's own hello, as its OpenSSL doesn't know them.
+- **Without SNI:** TLS 1.1 handshakes for each TLS 1.2 type found (only if TLS 1.1 may be offered), else a
+  plain `s_client` (`@SECLEVEL=0:ALL:COMPLEMENTOFALL`, all TLS 1.3 suites).
+- **SCTs:** with more than one certificate, one more handshake per certificate that has no SCTs itself.
+
+The stapled response is judged in `serverdefaults` from its bytes (`check_revocation_ocsp`): only when a root
+store verified the chain and the server sent the issuer, with `golang.org/x/crypto/ocsp`.
+
 **When Cert Chief's testssl.sh image gets a different OpenSSL, these have to follow:** capture new hellos with
 the proxy, regenerate the cipher list (the command is in its header), update `osslSupportedCurves`
 (`internal/probe/fs.go`, from `openssl list -tls1_2 -tls-groups` and `-tls1_3`), and compare.

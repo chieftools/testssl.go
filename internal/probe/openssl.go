@@ -60,6 +60,21 @@ var (
 		0x009c, 0x003d, 0x003c, 0x0035, 0x002f}
 	// OpenSSLDefaultTLS13 are the TLS 1.3 suites s_client offers without -ciphersuites.
 	OpenSSLDefaultTLS13 = []uint16{0x1302, 0x1303, 0x1301}
+
+	// What s_client offers when testssl.sh passes no cipher option: s_client_options adds
+	// -cipher @SECLEVEL=0:ALL:COMPLEMENTOFALL and -ciphersuites with the TLS 1.3 suites of its OpenSSL
+	// (TLS13_OSSL_CIPHERS); with -tls1_3 only the latter, so at the default security level, which drops
+	// CCM_8 and the integrity-only suites.
+	osslAllTLS13 = []uint16{0x1302, 0x1303, 0x1301, 0x1304, 0x1305, 0xc0b4, 0xc0b5}
+	osslAll      = []uint16{0xc02c, 0xc030, 0x00a3, 0x009f, 0xcca9, 0xcca8, 0xccaa, 0xc0ad, 0xc09f, 0xc05d,
+		0xc061, 0xc057, 0xc053, 0x00a7, 0xc02b, 0xc02f, 0x00a2, 0x009e, 0xc0ac, 0xc09e, 0xc05c, 0xc060, 0xc056,
+		0xc052, 0x00a6, 0xc0af, 0xc0ae, 0xc0a3, 0xc0a2, 0xc024, 0xc028, 0x006b, 0x006a, 0xc073, 0xc077, 0x00c4,
+		0x00c3, 0x006d, 0x00c5, 0xc023, 0xc027, 0x0067, 0x0040, 0xc072, 0xc076, 0x00be, 0x00bd, 0x006c, 0x00bf,
+		0xc00a, 0xc014, 0x0039, 0x0038, 0x0088, 0x0087, 0xc019, 0x003a, 0x0089, 0xc009, 0xc013, 0x0033, 0x0032,
+		0x0045, 0x0044, 0xc018, 0x0034, 0x0046, 0x009d, 0xc09d, 0xc051, 0x009c, 0xc09c, 0xc050, 0xc0a1, 0xc0a0,
+		0x003d, 0x00c0, 0x003c, 0x00ba, 0x0035, 0x0084, 0x002f, 0x0041, 0xc006, 0xc010, 0xc015, 0x003b, 0x0002,
+		0x0001}
+	osslTLS13Only = []uint16{0x1302, 0x1303, 0x1301, 0x1304}
 )
 
 // tls13OnlyGroup: a group OpenSSL offers only when TLS 1.3 can be negotiated (ffdhe, brainpool for TLS 1.3,
@@ -90,8 +105,21 @@ type OpenSSLHello struct {
 	TLS13 []uint16
 	// Groups are the -curves list, nil for OpenSSL's defaults.
 	Groups []uint16
+	// SigAlgs are the -sigalgs list as OpenSSL sends it (without the algorithms the protocols or the
+	// security level rule out), nil for the defaults.
+	SigAlgs []uint16
+	// Status: -status, an OCSP status_request.
+	Status bool
 	SNI    string
+	// Decrypt: read a TLS 1.3 handshake up to the server's Finished, for the certificates s_client prints.
+	Decrypt bool
+	// Complete: finish a TLS 1.3 handshake as s_client does and wait for a session ticket as testssl.sh
+	// does (hold_stdin, at most 2 s).
+	Complete bool
 }
+
+func (h OpenSSLHello) decrypts() bool  { return h.Decrypt || h.Complete }
+func (h OpenSSLHello) completes() bool { return h.Complete }
 
 // Record returns the hello in a handshake record.
 func (h OpenSSLHello) Record() []byte {
@@ -158,9 +186,14 @@ func (h OpenSSLHello) Record() []byte {
 		exts = append(exts, extension(0x000a, list16(groups))...)
 	}
 	exts = append(exts, extension(0x0023, nil)...) // session_ticket
+	if h.Status {
+		exts = append(exts, extension(0x0005, []byte{1, 0, 0, 0, 0})...)
+	}
 	exts = append(exts, extension(0x0016, nil)...) // encrypt_then_mac
 	exts = append(exts, extension(0x0017, nil)...) // extended_master_secret
 	switch {
+	case h.SigAlgs != nil:
+		exts = append(exts, extension(0x000d, list16(h.SigAlgs))...)
 	case h.Range && h.DefaultSecLevel:
 		exts = append(exts, extension(0x000d, list16(osslSigAlgsRangeDefault))...)
 	case h.Range:

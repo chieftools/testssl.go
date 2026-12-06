@@ -2,6 +2,27 @@
 
 package probe
 
+// certARSA is a_rsa in get_server_certificate().
+var certARSA = []string{"cc13", "cc15", "c030", "c028", "c014", "9f", "cca8", "ccaa", "c0a3", "c09f", "6b", "39", "c077", "c4", "88", "c045", "c04d", "c053", "c061", "c07d", "c08b", "16b7", "16b9", "c02f", "c027", "c013", "9e", "c0a2", "c09e", "67", "33", "c076", "be", "9a", "45", "c044", "c04c", "c052", "c060", "c07c", "c08a", "c011", "c012", "16", "15", "14", "c010"}
+
+// certERSA is e_rsa in get_server_certificate().
+var certERSA = []string{"b7", "c099", "ad", "ccae", "9d", "c0a1", "c09d", "3d", "35", "c0", "84", "95", "c03d", "c051", "c069", "c06f", "c07b", "c093", "ff01", "ac", "c0a0", "c09c", "9c", "3c", "2f", "ba", "b6", "96", "41", "c098", "07", "94", "c03c", "c050", "c068", "c06e", "c07a", "c092", "05", "04", "92", "0a", "93", "feff", "ffe0", "62", "09", "61", "fefe", "ffe1", "64", "60", "08", "06", "03", "b9", "b8", "2e", "3b", "02", "01", "ff00"}
+
+// certADSS is a_dss in get_server_certificate().
+var certADSS = []string{"a3", "6a", "38", "c3", "87", "c043", "c057", "c081", "a2", "40", "32", "bd", "99", "44", "c042", "c056", "c080", "66", "13", "63", "12", "65", "11"}
+
+// certADH is a_dh in get_server_certificate().
+var certADH = []string{"a5", "a1", "69", "68", "37", "36", "c2", "c1", "86", "85", "c03f", "c041", "c055", "c059", "c07f", "c083", "a4", "a0", "3f", "3e", "31", "30", "bc", "bb", "98", "97", "43", "42", "c03e", "c040", "c054", "c058", "c07e", "c082", "10", "0d", "0f", "0c", "0b", "0e"}
+
+// certAECDH is a_ecdh in get_server_certificate().
+var certAECDH = []string{"c032", "c02e", "c02a", "c026", "c00f", "c005", "c079", "c075", "c04b", "c04f", "c05f", "c063", "c089", "c08d", "c031", "c02d", "c029", "c025", "c00e", "c004", "c078", "c074", "c04a", "c04e", "c05e", "c062", "c088", "c08c", "c00c", "c002", "c00d", "c003", "c00b", "c001"}
+
+// certAECDSA is a_ecdsa in get_server_certificate().
+var certAECDSA = []string{"cc14", "c02c", "c024", "c00a", "cca9", "c0af", "c0ad", "c073", "c049", "c05d", "c087", "16b8", "16ba", "c02b", "c023", "c009", "c0ae", "c0ac", "c072", "c048", "c05c", "c086", "c007", "c008", "c006"}
+
+// certAGOST is a_gost in get_server_certificate().
+var certAGOST = []string{"80", "81", "82", "83"}
+
 // curvesHex is curves_hex in run_fs().
 var curvesHex = []string{"00,01", "00,02", "00,03", "00,04", "00,05", "00,06", "00,07", "00,08", "00,09", "00,0a", "00,0b", "00,0c", "00,0d", "00,0e", "00,0f", "00,10", "00,11", "00,12", "00,13", "00,14", "00,15", "00,16", "00,17", "00,18", "00,19", "00,1a", "00,1b", "00,1c", "00,1d", "00,1e", "00,1f", "00,20", "00,21", "00,29", "02,00", "02,01", "02,02", "11,e9", "11,ea", "11,eb", "11,ec", "11,ed", "11,ee", "11,ef", "63,99"}
 

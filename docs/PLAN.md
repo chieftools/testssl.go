@@ -63,7 +63,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 |---|---|---|---|
 | Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
 | Groups and signature algorithms | ~30–100 | ~15–40 | measured in the lab: the same tests as testssl.sh's run_fs with as many connections, minus run_fs's second enumeration of the forward secret ciphers |
-| Certificates, resumption, no-SNI, HTTP | ~25 | ~7 | one handshake per key type, resumption on that handshake, one HTTP request |
+| Certificates, resumption, no-SNI, HTTP | ~25 | ~7–20 | certificates measured in the lab: the same handshakes as testssl.sh (7–14), minus its SSLv3 retries. Resumption and HTTP still to come |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
 | **Total** | **~235** | **~45–75** | |
@@ -127,6 +127,12 @@ Each is ported faithfully, with a comment where it lives:
   Its curve test with TLS 1.3 enabled passes `-no_ssl2`, which `s_client_options` removes for OpenSSL
   3.5, and an empty cipher list makes s_client fall back to its default list at the default security
   level.
+- get_server_certificate retries the last protocol of its loop without status_request when no protocol
+  answered, even one it knows is off (an SSLv3 hello to a TLS 1.2 server). Which TLS 1.3 certificate types
+  go through s_client depends on the signature algorithms of the image's OpenSSL, matched by substring
+  ("rsa" includes the rsa_pss_pss algorithms).
+- check_revocation_ocsp judges a stapled response only when some root store verified the chain and the
+  server sent the issuer's certificate; without that there is no `cert_ocspRevoked` at all.
 - The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
   OBSOLETED list loses 8 ciphers on servers with the 128 cipher limit bug (`SERVER_SIZE_LIMIT_BUG`).
 
@@ -144,8 +150,9 @@ Each is ported faithfully, with a comment where it lives:
 2. **Probe engine** against lab targets (in progress, see docs/lab.md). Protocols (SSLv2 to TLS 1.3), cipher
    suites per protocol with their key exchange, and the cipher order are done, identical to testssl.sh on
    three lab servers. The rest of `run_fs` is done too (curves, KEMs, RFC 7919 groups, signature
-   algorithms, with TLS 1.3 handshake decryption), identical on five. Next: certificates (the decryption
-   already reads them), resumption and the other server defaults probes, the HTTP request, the
+   algorithms, with TLS 1.3 handshake decryption), identical on five. Certificates too (all key types,
+   chains, OCSP staples, SCTs, the certificate without SNI, the TLS 1.3 session ticket), identical on
+   seven. Next: TLS extensions, resumption and the other server defaults probes, the HTTP request, the
    vulnerability probes.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).

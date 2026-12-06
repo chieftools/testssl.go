@@ -52,6 +52,13 @@ var lists = []list{
 	{pkg: "fs", fn: "run_fs", local: "curves_ossl", goName: "curvesOSSL", array: true},
 	{pkg: "fs", fn: "run_fs", local: "curves_bits", goName: "curvesBits", array: true},
 	{pkg: "fs", fn: "run_fs", local: "ffdhe_groups_output", goName: "ffdheGroups", array: true},
+	{pkg: "probe", fn: "get_server_certificate", local: "a_rsa", goName: "certARSA", width: 2},
+	{pkg: "probe", fn: "get_server_certificate", local: "e_rsa", goName: "certERSA", width: 2},
+	{pkg: "probe", fn: "get_server_certificate", local: "a_dss", goName: "certADSS", width: 2},
+	{pkg: "probe", fn: "get_server_certificate", local: "a_dh", goName: "certADH", width: 2},
+	{pkg: "probe", fn: "get_server_certificate", local: "a_ecdh", goName: "certAECDH", width: 2},
+	{pkg: "probe", fn: "get_server_certificate", local: "a_ecdsa", goName: "certAECDSA", width: 2},
+	{pkg: "probe", fn: "get_server_certificate", local: "a_gost", goName: "certAGOST", width: 2},
 	{pkg: "probe", fn: "run_fs", local: "curves_hex", goName: "curvesHex", array: true},
 	{pkg: "probe", fn: "run_fs", local: "curves_ossl", goName: "curvesOSSL", array: true},
 	{pkg: "probe", fn: "run_fs", local: "curves_ossl_output", goName: "curvesOutput", array: true},
@@ -98,7 +105,7 @@ func main() {
 			case l.array:
 				pattern = `(?m)^\s*local (?:-ai? )?` + l.local + `=\(([^)]*)\)`
 			default:
-				pattern = `(?m)^\s*(?:local )?` + l.local + `=["']([^"']*)["']`
+				pattern = `(?m)^\s*(?:local (?:-r )?)?` + l.local + `=["']([^"']*)["']`
 			}
 			m := regexp.MustCompile(pattern).FindSubmatch(function(src, l.fn))
 			if m == nil {

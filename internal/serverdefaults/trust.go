@@ -89,7 +89,7 @@ func retcodeText(code int) string {
 
 // chainOfTrust is determine_trust: `openssl verify -trusted_first -purpose sslserver` against each store.
 // caps are the grade caps it sets.
-func chainOfTrust(leaf *x509.Certificate, untrusted []*x509.Certificate, now time.Time) (sev, text string, caps []Cap) {
+func chainOfTrust(leaf *x509.Certificate, untrusted []*x509.Certificate, now time.Time) (sev, text string, caps []Cap, good bool) {
 	all := RootStores()
 	codes := make([]int, len(all))
 	allOK, someOK := true, false
@@ -108,11 +108,11 @@ func chainOfTrust(leaf *x509.Certificate, untrusted []*x509.Certificate, now tim
 		return Cap{"T", "Issues with chain of trust " + code}
 	}
 	if allOK {
-		return "OK", "passed.", nil
+		return "OK", "passed.", nil, true
 	}
 	if !someOK {
 		code := retcodeText(codes[0])
-		return "CRITICAL", "failed " + code + ".", []Cap{trustCap(code)}
+		return "CRITICAL", "failed " + code + ".", []Cap{trustCap(code)}, false
 	}
 	// both lists are built by prepending; failures with Java's store don't cap the grade
 	var okWas, notOKWas string
@@ -127,7 +127,7 @@ func chainOfTrust(leaf *x509.Certificate, untrusted []*x509.Certificate, now tim
 			caps = append(caps, trustCap(code))
 		}
 	}
-	return "CRITICAL", strings.TrimSpace("Some certificate trust checks failed -> " + notOKWas + " , OK -> " + okWas), caps
+	return "CRITICAL", strings.TrimSpace("Some certificate trust checks failed -> " + notOKWas + " , OK -> " + okWas), caps, true
 }
 
 // verify builds the chain like OpenSSL's build_chain with trusted_first, then checks purposes and validity

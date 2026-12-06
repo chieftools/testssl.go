@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/binary"
@@ -11,6 +12,7 @@ import (
 	"hash"
 	"io"
 	"net"
+	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -45,34 +47,53 @@ type recordKeys struct {
 	seq  uint64
 }
 
-// serverHandshakeKeys derives the keys of the server's handshake records from the shared secret and the
-// transcript up to the ServerHello.
-func serverHandshakeKeys(suite uint16, shared, transcript []byte) (*recordKeys, error) {
-	h := suiteHash(suite)
-	size := h().Size()
-	zero := make([]byte, size)
-	early, err := hkdf.Extract(h, zero, zero)
-	if err != nil {
-		return nil, err
-	}
-	empty := h()
-	derived := expandLabel(h, early, "derived", empty.Sum(nil), size)
-	hs, err := hkdf.Extract(h, shared, derived)
-	if err != nil {
-		return nil, err
-	}
-	th := h()
-	th.Write(transcript)
-	secret := expandLabel(h, hs, "s hs traffic", th.Sum(nil), size)
+// schedule is the TLS 1.3 key schedule of one handshake, up to the handshake secret.
+type schedule struct {
+	suite uint16
+	h     func() hash.Hash
+	hs    []byte // handshake secret
+	chs   []byte // client handshake traffic secret
+}
 
+func (s *schedule) sum(b []byte) []byte {
+	h := s.h()
+	h.Write(b)
+	return h.Sum(nil)
+}
+
+// newSchedule derives the handshake secrets from the shared secret and the transcript up to the
+// ServerHello, and returns the keys of the server's handshake records.
+func newSchedule(suite uint16, shared, transcript []byte) (*schedule, *recordKeys, error) {
+	if suite < 0x1301 || suite > 0x1303 {
+		return nil, nil, errUnsupportedSuite
+	}
+	s := &schedule{suite: suite, h: suiteHash(suite)}
+	size := s.h().Size()
+	zero := make([]byte, size)
+	early, err := hkdf.Extract(s.h, zero, zero)
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.hs, err = hkdf.Extract(s.h, shared, expandLabel(s.h, early, "derived", s.sum(nil), size)); err != nil {
+		return nil, nil, err
+	}
+	th := s.sum(transcript)
+	s.chs = expandLabel(s.h, s.hs, "c hs traffic", th, size)
+	keys, err := s.trafficKeys(expandLabel(s.h, s.hs, "s hs traffic", th, size))
+	return s, keys, err
+}
+
+// trafficKeys are the record keys of a traffic secret.
+func (s *schedule) trafficKeys(secret []byte) (*recordKeys, error) {
 	var aead cipher.AEAD
-	switch suite {
+	var err error
+	switch s.suite {
 	case 0x1301, 0x1302:
 		n := 16
-		if suite == 0x1302 {
+		if s.suite == 0x1302 {
 			n = 32
 		}
-		block, err := aes.NewCipher(expandLabel(h, secret, "key", nil, n))
+		block, err := aes.NewCipher(expandLabel(s.h, secret, "key", nil, n))
 		if err != nil {
 			return nil, err
 		}
@@ -80,17 +101,26 @@ func serverHandshakeKeys(suite uint16, shared, transcript []byte) (*recordKeys, 
 			return nil, err
 		}
 	case 0x1303:
-		if aead, err = chacha20poly1305.New(expandLabel(h, secret, "key", nil, 32)); err != nil {
+		if aead, err = chacha20poly1305.New(expandLabel(s.h, secret, "key", nil, 32)); err != nil {
 			return nil, err
 		}
 	default:
 		return nil, errUnsupportedSuite
 	}
-	return &recordKeys{aead: aead, iv: expandLabel(h, secret, "iv", nil, 12)}, nil
+	return &recordKeys{aead: aead, iv: expandLabel(s.h, secret, "iv", nil, 12)}, nil
 }
 
-// open decrypts one record and returns the content type and plaintext.
-func (k *recordKeys) open(hdr, body []byte) (byte, []byte, error) {
+// serverAppKeys are the keys of the server's application records; transcript runs up to its Finished.
+func (s *schedule) serverAppKeys(transcript []byte) (*recordKeys, error) {
+	size := s.h().Size()
+	master, err := hkdf.Extract(s.h, make([]byte, size), expandLabel(s.h, s.hs, "derived", s.sum(nil), size))
+	if err != nil {
+		return nil, err
+	}
+	return s.trafficKeys(expandLabel(s.h, master, "s ap traffic", s.sum(transcript), size))
+}
+
+func (k *recordKeys) nonce() []byte {
 	nonce := append([]byte{}, k.iv...)
 	var seq [8]byte
 	binary.BigEndian.PutUint64(seq[:], k.seq)
@@ -98,7 +128,20 @@ func (k *recordKeys) open(hdr, body []byte) (byte, []byte, error) {
 		nonce[len(nonce)-8+i] ^= seq[i]
 	}
 	k.seq++
-	pt, err := k.aead.Open(nil, nonce, body, hdr)
+	return nonce
+}
+
+// seal encrypts one record of the given content type.
+func (k *recordKeys) seal(typ byte, content []byte) []byte {
+	inner := append(append([]byte{}, content...), typ)
+	n := len(inner) + k.aead.Overhead()
+	hdr := []byte{0x17, 0x03, 0x03, byte(n >> 8), byte(n)}
+	return k.aead.Seal(hdr, k.nonce(), inner, hdr)
+}
+
+// open decrypts one record and returns the content type and plaintext.
+func (k *recordKeys) open(hdr, body []byte) (byte, []byte, error) {
+	pt, err := k.aead.Open(nil, k.nonce(), body, hdr)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -133,10 +176,11 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 	if err != nil {
 		return err
 	}
-	keys, err := serverHandshakeKeys(r.Cipher, shared, transcript)
+	sched, keys, err := newSchedule(r.Cipher, shared, transcript)
 	if err != nil {
 		return err
 	}
+	st := &tls13State{sched: sched, transcript: append([]byte{}, transcript...)}
 	var hs []byte
 	hdr := make([]byte, 5)
 	for {
@@ -172,6 +216,7 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 				break
 			}
 			mtyp, msg := hs[0], hs[4:4+mlen]
+			st.transcript = append(st.transcript, hs[:4+mlen]...)
 			hs = hs[4+mlen:]
 			switch mtyp {
 			case 8: // EncryptedExtensions
@@ -180,12 +225,18 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 				}
 			case 11:
 				r.tls13Certificate(msg)
+			case 13: // CertificateRequest: its context comes back in the client's Certificate
+				r.CertRequest = true
+				if len(msg) >= 1 && len(msg) >= 1+int(msg[0]) {
+					st.certReqCtx = append([]byte{}, msg[1:1+int(msg[0])]...)
+				}
 			case 15: // CertificateVerify
 				if len(msg) >= 2 {
 					r.SigAlg = binary.BigEndian.Uint16(msg)
 				}
 			case 20: // Finished
 				r.Decrypted = true
+				r.t13 = st
 				return nil
 			}
 		}
@@ -216,8 +267,101 @@ func (r *Reply) tls13Certificate(m []byte) {
 			if st := findExtension(exts, 0x0005); len(st) >= 4 && st[0] == 1 {
 				r.Staple = st[4:]
 			}
+			if findExtension(exts, 0x0012) != nil {
+				r.sctCert = true
+			}
 		}
 		r.Certs = append(r.Certs, cert)
+	}
+}
+
+// tls13State is what finishing a decrypted TLS 1.3 handshake needs.
+type tls13State struct {
+	sched      *schedule
+	transcript []byte // the handshake messages up to the server's Finished
+	certReqCtx []byte // the context of a CertificateRequest
+}
+
+// ticketWait is how long testssl.sh lets s_client wait for a session ticket (hold_stdin, 20 tenths).
+const ticketWait = 2 * time.Second
+
+// finish completes a decrypted TLS 1.3 handshake as s_client does: a ChangeCipherSpec for middlebox
+// compatibility unless one went before a second ClientHello, an empty Certificate if the server asked for
+// one, the Finished; then it reads session tickets until deadline and keeps the first lifetime s_client
+// prints (it prints none of 0).
+func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time) error {
+	st := r.t13
+	s := st.sched
+	ck, err := s.trafficKeys(s.chs)
+	if err != nil {
+		return err
+	}
+	sk, err := s.serverAppKeys(st.transcript)
+	if err != nil {
+		return err
+	}
+	tr := st.transcript
+	var out []byte
+	if ccs {
+		out = append(out, 0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
+	}
+	if r.CertRequest {
+		body := append(append([]byte{byte(len(st.certReqCtx))}, st.certReqCtx...), 0, 0, 0)
+		msg := append([]byte{11, 0, byte(len(body) >> 8), byte(len(body))}, body...)
+		tr = append(tr, msg...)
+		out = append(out, ck.seal(0x16, msg)...)
+	}
+	mac := hmac.New(s.h, expandLabel(s.h, s.chs, "finished", nil, s.h().Size()))
+	mac.Write(s.sum(tr))
+	vd := mac.Sum(nil)
+	out = append(out, ck.seal(0x16, append([]byte{20, 0, 0, byte(len(vd))}, vd...))...)
+	if _, err := c.Write(out); err != nil {
+		return err
+	}
+	c.SetReadDeadline(deadline)
+	hdr := make([]byte, 5)
+	var hs []byte
+	for {
+		if _, err := io.ReadFull(c, hdr); err != nil {
+			return err
+		}
+		n := int(binary.BigEndian.Uint16(hdr[3:]))
+		if n > 1<<14+256 {
+			return errMalformed
+		}
+		body := make([]byte, n)
+		if _, err := io.ReadFull(c, body); err != nil {
+			return err
+		}
+		if hdr[0] != 0x17 {
+			return errMalformed
+		}
+		typ, pt, err := sk.open(hdr, body)
+		if err != nil {
+			return err
+		}
+		switch typ {
+		case 0x15:
+			return nil
+		case 0x16:
+		default:
+			continue
+		}
+		hs = append(hs, pt...)
+		for len(hs) >= 4 {
+			mlen := int(hs[1])<<16 | int(hs[2])<<8 | int(hs[3])
+			if len(hs) < 4+mlen {
+				break
+			}
+			mtyp, msg := hs[0], hs[4:4+mlen]
+			hs = hs[4+mlen:]
+			if mtyp == 4 && len(msg) >= 4 { // NewSessionTicket
+				if l := binary.BigEndian.Uint32(msg); l > 0 {
+					r.TicketLifetime = int(l)
+					return nil
+				}
+			}
+		}
 	}
 }
 

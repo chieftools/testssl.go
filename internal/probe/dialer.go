@@ -70,6 +70,9 @@ type decrypter interface{ decrypts() bool }
 
 func (h Hello) decrypts() bool { return h.Version >= VersionTLS13 && strings.Contains(h.Mode, "all") }
 
+// completer is a hello whose TLS 1.3 handshake is finished, to get a session ticket.
+type completer interface{ completes() bool }
+
 // Hello sends h and returns the reply, answering a HelloRetryRequest with the second hello on the same
 // connection. A server that rejects the hello (an alert, or closing the connection) gives a Reply without
 // a ServerHello, not an error.
@@ -133,6 +136,9 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	if dh, ok := h.(decrypter); ok && dh.decrypts() && err == nil && r.Version >= 0x0304 && len(r.raw) > 0 {
 		// a failure leaves Decrypted false, like testssl.sh's failed parse
 		r.decryptFlight(c, append(append([]byte{}, transcript...), r.raw[0]...))
+		if cp, ok := h.(completer); ok && cp.completes() && r.Decrypted {
+			r.finish(c, !r.Retried, time.Now().Add(ticketWait)) // no ticket is a result too
+		}
 	}
 	if err != nil && !r.OK() && r.Alert < 0 {
 		var ne net.Error

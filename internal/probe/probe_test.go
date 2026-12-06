@@ -21,7 +21,9 @@ func goServer(t *testing.T, cfg *tls.Config) string {
 	ca := testcert.NewCA(t, pkix.Name{CommonName: "Test CA"}, now)
 	key := testcert.ECKey(t)
 	der := ca.Issue(t, testcert.Leaf("example.com", now.Add(-time.Hour), now.Add(time.Hour)), key)
-	cfg.Certificates = []tls.Certificate{{Certificate: [][]byte{der, ca.Cert.Raw}, PrivateKey: key}}
+	if cfg.Certificates == nil {
+		cfg.Certificates = []tls.Certificate{{Certificate: [][]byte{der, ca.Cert.Raw}, PrivateKey: key}}
+	}
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -175,6 +177,33 @@ func TestDecryptTLS13(t *testing.T) {
 			}
 			if sigAlgName(r.SigAlg) != "ECDSA+SHA256" {
 				t.Errorf("name %q", sigAlgName(r.SigAlg))
+			}
+		})
+	}
+}
+
+func TestCompleteTLS13(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		auth tls.ClientAuthType
+	}{
+		{"no client auth", tls.NoClientCert},
+		{"client certificate requested", tls.RequestClientCert},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := goServer(t, &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tc.auth})
+			h := OpenSSLHello{Version: VersionTLS13, Ciphers: osslTLS13Only, SigAlgs: []uint16{0x0403, 0x0503, 0x0603},
+				Status: true, SNI: "example.com", Complete: true}
+			r, err := NewDialer().Hello(context.Background(), addr, h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !r.Decrypted || len(r.Certs) != 2 || r.CertRequest != (tc.auth != tls.NoClientCert) {
+				t.Errorf("decrypted %v, %d certificates, certificate request %v", r.Decrypted, len(r.Certs), r.CertRequest)
+			}
+			// crypto/tls issues tickets for 7 days; after a certificate request only once the Finished checks out
+			if r.TicketLifetime != 7*24*3600 {
+				t.Errorf("ticket lifetime %d", r.TicketLifetime)
 			}
 		})
 	}

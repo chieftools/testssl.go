@@ -45,13 +45,27 @@ type Reply struct {
 	EncryptedExtensions []uint16
 	// Decrypted: the encrypted part of a TLS 1.3 handshake was read up to the server's Finished.
 	Decrypted bool
+	// CertRequest: the server asked for a client certificate.
+	CertRequest bool
+	// TicketLifetime is the lifetime of the first session ticket of a completed TLS 1.3 handshake, 0 for
+	// none.
+	TicketLifetime int
 
 	raw        [][]byte // the handshake messages received, header included
+	t13        *tls13State
+	sctCert    bool // a signed_certificate_timestamp extension with the first TLS 1.3 certificate
 	hrr        bool
 	hrrGroup   uint16
 	hrrCookie  []byte
 	sawServer  bool // any bytes from the server
 	tls13Hello bool
+}
+
+// SCT reports whether the server sent signed certificate timestamps in a TLS extension: in the ServerHello,
+// or with the first certificate of a decrypted TLS 1.3 handshake.
+func (r *Reply) SCT() bool {
+	_, ok := r.extData[0x0012]
+	return ok || r.sctCert
 }
 
 // OK reports whether the server answered with a ServerHello.
@@ -159,6 +173,8 @@ func (r *Reply) handshake(typ byte, m []byte) (bool, error) {
 			r.Certs = append(r.Certs, list[3:3+n])
 			list = list[3+n:]
 		}
+	case 13: // CertificateRequest
+		r.CertRequest = true
 	case 22: // CertificateStatus
 		if len(m) >= 4 && m[0] == 1 {
 			r.Staple = m[4:]

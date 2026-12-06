@@ -74,13 +74,23 @@ func TestHellosMatchTestssl(t *testing.T) {
 		switch kind {
 		case "socket":
 			// testssl.sh's own hellos have a fixed random and fixed key shares: identical bytes
-			hello := Hello{Version: h.version, Ciphers: h.ciphers, Mode: "ephemeralkey", SNI: h.sni}
-			if i := strings.LastIndex(name, "+"); i > 0 {
-				mode, ext := name[:i], name[i+1:]
+			// the name is the mode and the extensions added, "all++0012+0005" for mode "all+"
+			mode, types := name, []uint16(nil)
+			for {
+				i := strings.LastIndex(mode, "+")
+				if i <= 0 || len(mode)-i-1 != 4 {
+					break
+				}
 				var typ uint16
-				fmt.Sscanf(ext, "%04x", &typ)
-				hello.Mode = mode
-				hello.Extra = extension(typ, findExtension(h.exts, typ))
+				fmt.Sscanf(mode[i+1:], "%04x", &typ)
+				types, mode = append([]uint16{typ}, types...), mode[:i]
+			}
+			hello := Hello{Version: h.version, Ciphers: h.ciphers, Mode: mode, SNI: h.sni}
+			if name == "ephemeralkey" || len(types) == 0 && mode != "all" {
+				hello.Mode = "ephemeralkey"
+			}
+			for _, typ := range types {
+				hello.Extra = append(hello.Extra, extension(typ, findExtension(h.exts, typ))...)
 			}
 			got = hello.Record()
 		case "openssl":
@@ -89,6 +99,13 @@ func TestHellosMatchTestssl(t *testing.T) {
 				suites = suites[:len(suites)-1]
 			}
 			hello := OpenSSLHello{Version: h.version, Ciphers: suites, SNI: h.sni}
+			if strings.Contains(name, "-sigalgs") {
+				sa := findExtension(h.exts, 0x000d)
+				for i := 2; i+1 < len(sa); i += 2 {
+					hello.SigAlgs = append(hello.SigAlgs, binary.BigEndian.Uint16(sa[i:]))
+				}
+			}
+			hello.Status = strings.Contains(name, "-status")
 			if strings.HasPrefix(name, "range") {
 				hello.Range, hello.Min = true, VersionTLS10
 				hello.DefaultSecLevel = strings.HasSuffix(name, "-default")
@@ -100,7 +117,14 @@ func TestHellosMatchTestssl(t *testing.T) {
 					suites = suites[1:]
 				}
 				hello.Ciphers = suites
-				if g := findExtension(h.exts, 0x000a); g != nil {
+				// an explicit -curves list gets one key share, OpenSSL's default groups two
+				shares := 0
+				if ks := findExtension(h.exts, 0x0033); ks != nil {
+					for i := 2; i+4 <= len(ks); i += 4 + int(binary.BigEndian.Uint16(ks[i+2:])) {
+						shares++
+					}
+				}
+				if g := findExtension(h.exts, 0x000a); g != nil && shares < 2 {
 					for i := 2; i+1 < len(g); i += 2 {
 						hello.Groups = append(hello.Groups, binary.BigEndian.Uint16(g[i:]))
 					}

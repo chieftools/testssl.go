@@ -114,6 +114,9 @@ type Cert struct {
 	// a successful response (cert_ocspRevoked).
 	Staple        string
 	StapleRevoked *Verdict
+	// StapleDER is the stapled OCSP response as sent, when the probe measured it; serverdefaults then
+	// judges it itself instead of taking StapleRevoked, and finds SCTs in it.
+	StapleDER []byte
 	// CTSource is where SCTs were found other than in the certificate: "OCSP extension" or "TLS extension",
 	// "" for nowhere.
 	CTSource string
