@@ -11,6 +11,7 @@ import (
 
 	"github.com/chieftools/testssl.go/internal/cipherlists"
 	"github.com/chieftools/testssl.go/internal/ciphers"
+	"github.com/chieftools/testssl.go/internal/fs"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
 )
@@ -138,7 +139,7 @@ func collect(s *model.Server) *state {
 	}
 
 	// run_fs
-	if s.NoFS {
+	if !fs.Offered(s) {
 		st.setCap("B", "Forward Secrecy (FS) is not supported")
 	}
 

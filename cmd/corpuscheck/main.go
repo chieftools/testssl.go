@@ -13,10 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/chieftools/testssl.go/internal/cipherlists"
 	"github.com/chieftools/testssl.go/internal/clientsim"
+	"github.com/chieftools/testssl.go/internal/fs"
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/rating"
 	"github.com/chieftools/testssl.go/internal/report"
@@ -26,11 +29,12 @@ import (
 func main() {
 	dir := flag.String("dir", "", "directory with testssl.sh JSON reports (*.json, may be gzipped)")
 	version := flag.String("version", "3.3dev", "only reports of this testssl.sh version")
-	section := flag.String("section", "rating", "section to check (rating, ciphers, clientsim, vulns)")
+	since := flag.String("since", "", "only reports started at or after this date (2006-01-02), to leave out reports of an older 3.3dev")
+	section := flag.String("section", "rating", "section to check (rating, ciphers, fs, clientsim, vulns)")
 	examples := flag.Int("examples", 3, "examples to show per mismatching ID")
 	groups := flag.String("groups", "keyshare", "clientsim: how servers pick the group (keyshare, supported)")
 	flag.Parse()
-	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "clientsim" && *section != "vulns") {
+	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "fs" && *section != "clientsim" && *section != "vulns") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -46,6 +50,9 @@ func main() {
 			continue
 		}
 		if !strings.HasPrefix(rep.Version, *version) {
+			continue
+		}
+		if *since != "" && !startedSince(rep.StartTime, *since) {
 			continue
 		}
 		for i := range rep.Results {
@@ -91,6 +98,15 @@ func main() {
 					}
 				}
 				tallyClients(want, got)
+			} else if *section == "fs" {
+				want = sr.Sections["fs"]
+				if len(want) == 0 {
+					continue
+				}
+				got = fs.Findings(m)
+				if ids(want) != ids(got) {
+					mismatch["(order)"]++
+				}
 			} else if *section == "ciphers" {
 				want = sr.Sections["ciphers"]
 				if len(want) == 0 {
@@ -252,4 +268,15 @@ func ids(fs []report.Finding) string {
 		out = append(out, f.ID)
 	}
 	return strings.Join(out, " ")
+}
+
+// startedSince reports whether a report's startTime (Unix seconds) is at or after the date.
+func startedSince(start, date string) bool {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "corpuscheck: -since:", err)
+		os.Exit(2)
+	}
+	sec, err := strconv.ParseInt(start, 10, 64)
+	return err == nil && sec >= t.Unix()
 }

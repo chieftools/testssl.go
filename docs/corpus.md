@@ -13,15 +13,27 @@ request.** Keep them on your own machine, e.g. in `corpus/` (git ignored).
 
 2,811 reports, 2,379 of them from 3.3dev (the rest are 3.2.5 from IPs not scanned since the switch).
 
-| Check | Identical to testssl.sh |
-|---|---|
-| Rating section (`-section rating`) | 2,376 of 2,379 (99.87%) |
-| Cipher categories (`-section ciphers`) | 2,379 of 2,379 (100%) |
-| Vulnerabilities section (`-section vulns`) | 2,369 of 2,379 (99.58%) |
-| Client simulations, per client (`-section clientsim`) | 76,637 of 78,507 (97.6%) |
+The scanner's testssl.sh image follows 3.3dev, so older reports were made by older 3.3dev commits. `-since 2026-12-04`
+compares only reports from after the last upstream change that matters here (e86b7844, see below).
 
-The 3 rating differences are TLS 1.3 grade warnings caused by a failed probe in testssl.sh that leaves no
-trace in the report, see the comments in `internal/oracle`.
+| Check | All 3.3dev reports | Since 2026-12-04 |
+|---|---|---|
+| Rating section (`-section rating`) | 2,375 of 2,379 (99.83%) | 1,058 of 1,059 (99.91%) |
+| Cipher categories (`-section ciphers`) | 2,379 of 2,379 (100%) | 1,059 of 1,059 (100%) |
+| Forward secrecy (`-section fs`) | 2,197 of 2,379 (92.35%) | 1,053 of 1,059 (99.43%) |
+| Vulnerabilities section (`-section vulns`) | 2,369 of 2,379 (99.58%) | 1,057 of 1,059 (99.81%) |
+| Client simulations, per client (`-section clientsim`) | 76,637 of 78,507 (97.6%) | |
+
+Of the 4 rating differences, 3 are TLS 1.3 grade warnings or protocol scores caused by a failed probe in
+testssl.sh that leaves no trace in the report, see the comments in `internal/oracle`. The fourth is a broken
+scan: it reports no forward secrecy although it lists FS ciphers, and testssl.go derives the FS cap from
+the ciphers.
+
+Forward secrecy: before upstream commit e86b7844 (2026-12-03) testssl.sh left out `FS_KEMs` and an empty
+`FS_ECDHE_curves` for servers without KEMs or curves, which accounts for 172 of the 182 differences over all
+reports. The rest, and the 6 differences since 2026-12-04: TLS 1.3 detection that failed in testssl.sh
+("TLS1_3: unexpected results", the FS check then still finds TLS 1.3 ciphers), load balancers whose
+backends answer the cipher enumeration and the FS check differently, and the broken scan from above.
 
 The 10 vulnerability differences: 8 reports of TLS 1.3-only servers were made by a 3.3dev from before
 upstream commit 5b2a36cc, which wrote other texts for them; 2 are scans that failed half way (no certificate

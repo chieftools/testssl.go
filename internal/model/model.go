@@ -168,6 +168,16 @@ type Server struct {
 	DHGroupTLS12Bits int
 	// ECDHECurves are the ECDHE curves the server supports, OpenSSL names, in testssl.sh's order.
 	ECDHECurves []string
+	// KEMs are the (hybrid) post-quantum key exchange groups the server supports ("X25519MLKEM768").
+	KEMs []string
+	// FFDHEGroups are the RFC 7919 groups ("ffdhe2048") the server accepts with TLS 1.3 or with the DHE
+	// ciphers of TLS 1.2.
+	FFDHEGroups []string
+	// SigAlgsTLS12 and SigAlgsTLS13 are the signature algorithms the server signs its key exchange with,
+	// testssl.sh's names ("RSA-PSS-RSAE+SHA256", "ECDSA+SHA256"), in the order testssl.sh finds them:
+	// it offers all untested ones in reverse table order and records the server's pick each time.
+	SigAlgsTLS12 []string
+	SigAlgsTLS13 []string
 
 	// Extensions are the TLS extensions the server sent in any handshake, named as testssl.sh does
 	// ("session ticket/#35"), sorted by number.
@@ -177,8 +187,6 @@ type Server struct {
 	// ("Server: nginx"), empty when there was none.
 	HTTPHeaders bool
 	HTTPServer  string
-
-	NoFS bool
 
 	Certs []Cert
 

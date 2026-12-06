@@ -5,8 +5,8 @@ the same JSON report as testssl.sh 3.3dev while using as few connections and as 
 static binary in which the network, not the CPU, is the bottleneck.
 
 **Status:** groundwork. There is no scanner yet. What exists is the report format, the testssl.sh data files,
-the server model, ports of the rating, the cipher categories and the vulnerability checks, a predictor for
-the client simulations, and the tooling that checks all of it against real testssl.sh reports.
+the server model, ports of the rating, the cipher categories, forward secrecy and the vulnerability checks, a
+predictor for the client simulations, and the tooling that checks all of it against real testssl.sh reports.
 
 ## How it works
 
@@ -26,7 +26,8 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 - [`upstream/etc`](upstream/etc) holds testssl.sh's data files byte for byte, from the commit in
   [`upstream/COMMIT`](upstream/COMMIT): cipher mapping, client handshakes, curves, DH primes, CA stores.
 - [`upstream/testssl.sh`](upstream/testssl.sh) is the script of the same commit. It isn't run or embedded:
-  `go generate ./...` extracts the cipher lists of the cipher categories and the vulnerability checks from it
+  `go generate ./...` extracts the cipher lists and tables of the checks (cipher categories, forward secrecy,
+  vulnerabilities) from it
   (`internal/*/lists_gen.go`), so an upstream change to a list shows up as a diff.
 - The derive code is checked against real testssl.sh reports with `cmd/corpuscheck` and the corpus tests, see
   [docs/corpus.md](docs/corpus.md). Places where testssl.sh behaves differently than its code reads are documented
@@ -42,6 +43,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/model` | what is known about a server |
 | `internal/rating` | the rating section, port of `run_rating` and the grade caps |
 | `internal/cipherlists` | the cipher categories section (`cipherlist_*`), port of `run_cipherlists` |
+| `internal/fs` | the forward secrecy section (`FS*`, `DH_groups`), port of `run_fs`'s reporting |
 | `internal/vulns` | the vulnerabilities section, and which of its checks need a probe |
 | `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, negotiation prediction |
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report |
@@ -52,9 +54,10 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 
 ```sh
 go test ./...
-TESTSSL_CORPUS=/path/to/reports go test ./internal/rating ./internal/cipherlists ./internal/vulns -run Corpus -v
+TESTSSL_CORPUS=/path/to/reports go test ./internal/... -run Corpus -v
 go run ./cmd/corpuscheck -dir /path/to/reports -section rating
 go run ./cmd/corpuscheck -dir /path/to/reports -section ciphers
+go run ./cmd/corpuscheck -dir /path/to/reports -section fs -since 2026-12-04
 go run ./cmd/corpuscheck -dir /path/to/reports -section vulns
 go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
 ```

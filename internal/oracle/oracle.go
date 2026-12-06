@@ -86,10 +86,6 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 	reorderCiphers(s, sr)
 	readGroups(s, sr)
 
-	if f, ok := sr.Get("fs", "FS"); ok && strings.HasPrefix(f.Finding, "No ciphers supporting") {
-		s.NoFS = true
-	}
-
 	certs := map[int]*model.Cert{}
 	var order []int
 	cert := func(n int) *model.Cert {
@@ -276,6 +272,18 @@ func reorderCiphers(s *model.Server, sr *report.ScanResult) {
 func readGroups(s *model.Server, sr *report.ScanResult) {
 	if f, ok := sr.Get("fs", "FS_ECDHE_curves"); ok {
 		s.ECDHECurves = strings.Fields(f.Finding)
+	}
+	if f, ok := sr.Get("fs", "FS_KEMs"); ok && f.Severity == "OK" {
+		s.KEMs = strings.Fields(f.Finding)
+	}
+	if f, ok := sr.Get("fs", "DH_groups"); ok && strings.HasPrefix(f.Finding, "ffdhe") {
+		s.FFDHEGroups = strings.Fields(f.Finding)
+	}
+	if f, ok := sr.Get("fs", "FS_TLS12_sig_algs"); ok {
+		s.SigAlgsTLS12 = strings.Fields(f.Finding)
+	}
+	if f, ok := sr.Get("fs", "FS_TLS13_sig_algs"); ok {
+		s.SigAlgsTLS13 = strings.Fields(f.Finding)
 	}
 	for _, id := range []string{"FS_KEMs", "FS_ECDHE_curves"} {
 		if f, ok := sr.Get("fs", id); ok && f.Severity != "MEDIUM" {
