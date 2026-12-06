@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/chieftools/testssl.go/internal/cipherlists"
 	"github.com/chieftools/testssl.go/internal/ciphers"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
@@ -125,7 +126,7 @@ func collect(s *model.Server) *state {
 
 	// run_cipherlists. The "No AEAD ciphers offered" cap of sub_cipherlists can't trigger in testssl.sh: none
 	// of the cipher lists it tests contains "AEAD", so it is left out here.
-	if s.ExportOffered {
+	if cipherlists.Offered(s, "EXPORT") {
 		st.setCap("F", "Export suite offered")
 	}
 

@@ -139,6 +139,9 @@ type Server struct {
 	Port    int
 	// ClientAuthRequired: the server requires a client certificate.
 	ClientAuthRequired bool
+	// SizeLimitBug: the server fails on a ClientHello with more than 128 cipher suites (testssl.sh's
+	// SERVER_SIZE_LIMIT_BUG). testssl.sh then leaves some ciphers out of its lists.
+	SizeLimitBug bool
 
 	Protocols map[Protocol]Offer
 	TLS12     TLS12Absence
@@ -175,8 +178,7 @@ type Server struct {
 	HTTPHeaders bool
 	HTTPServer  string
 
-	ExportOffered bool
-	NoFS          bool
+	NoFS bool
 
 	Certs []Cert
 

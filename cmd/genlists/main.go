@@ -1,6 +1,6 @@
-// Command genlists extracts the cipher lists that testssl.sh hard-codes in its vulnerability checks from
-// upstream/testssl.sh and writes them as Go. Run it (go generate ./...) after updating upstream/: a change of a
-// list then shows up in the diff of internal/vulns/lists_gen.go.
+// Command genlists extracts the cipher lists that testssl.sh hard-codes in its checks (vulnerabilities,
+// cipher categories) from upstream/testssl.sh and writes them as Go. Run it (go generate ./...) after updating
+// upstream/: a change of a list then shows up in the diff of internal/*/lists_gen.go.
 package main
 
 import (
@@ -15,69 +15,98 @@ import (
 	"github.com/chieftools/testssl.go/internal/ciphers"
 )
 
+// root is the repository root, relative to the package directory go generate runs in.
+const root = "../../"
+
 type list struct {
-	fn, local, goName string
-	strings           bool // a space separated list of words instead of cipher hex codes
+	pkg, fn, local, goName string
+	// width is the length of a cipher code in bytes: 2, or 3 for SSLv2 lists.
+	width int
+	// strings: a space separated list of words instead of cipher hex codes.
+	strings bool
+	// pattern overrides how the list is found in the function; its first group is the list.
+	pattern string
 }
 
 var lists = []list{
-	{"run_lucky13", "cbc_ciphers_hex1", "lucky13CBC1", false},
-	{"run_lucky13", "cbc_ciphers_hex2", "lucky13CBC2", false},
-	{"run_sweet32", "sweet32_ciphers_hex", "sweet32Ciphers", false},
-	{"run_sweet32", "ssl2_sweet32_ciphers_hex", "sweet32SSLv2Ciphers", false},
-	{"run_ssl_poodle", "cbc_ciphers_hex", "poodleCBC", false},
-	{"run_freak", "exportrsa_tls_cipher_list_hex", "freakExportRSA", false},
-	{"run_freak", "exportrsa_ssl2_cipher_list_hex", "freakExportRSASSLv2", false},
-	{"run_logjam", "exportdh_cipher_list_hex", "logjamExportDH", false},
-	{"run_logjam", "all_dh_ciphers", "logjamAllDH", false},
-	{"run_beast", "cbc_ciphers_hex", "beastCBC", false},
-	{"run_winshock", "wsfixed_ciphers", "winshockFixed", false},
-	{"run_winshock", "aria_ciphers", "winshockARIA", false},
-	{"run_winshock", "camellia_ciphers", "winshockCamellia", false},
-	{"run_winshock", "chacha_ccm_ciphers", "winshockChaChaCCM", false},
-	{"run_winshock", "more_excluded_ciphers", "winshockMoreExcluded", false},
-	{"run_winshock", "allowed_curves", "winshockAllowedCurves", true},
-	{"run_robot", "cipherlist", "robotRSA", false},
-	{"run_robot", "aes_gcm_cbc_cipherlist", "robotAESRSA", false},
+	{pkg: "vulns", fn: "run_lucky13", local: "cbc_ciphers_hex1", goName: "lucky13CBC1", width: 2},
+	{pkg: "vulns", fn: "run_lucky13", local: "cbc_ciphers_hex2", goName: "lucky13CBC2", width: 2},
+	{pkg: "vulns", fn: "run_sweet32", local: "sweet32_ciphers_hex", goName: "sweet32Ciphers", width: 2},
+	{pkg: "vulns", fn: "run_sweet32", local: "ssl2_sweet32_ciphers_hex", goName: "sweet32SSLv2Ciphers", width: 3},
+	{pkg: "vulns", fn: "run_ssl_poodle", local: "cbc_ciphers_hex", goName: "poodleCBC", width: 2},
+	{pkg: "vulns", fn: "run_freak", local: "exportrsa_tls_cipher_list_hex", goName: "freakExportRSA", width: 2},
+	{pkg: "vulns", fn: "run_freak", local: "exportrsa_ssl2_cipher_list_hex", goName: "freakExportRSASSLv2", width: 3},
+	{pkg: "vulns", fn: "run_logjam", local: "exportdh_cipher_list_hex", goName: "logjamExportDH", width: 2},
+	{pkg: "vulns", fn: "run_logjam", local: "all_dh_ciphers", goName: "logjamAllDH", width: 2},
+	{pkg: "vulns", fn: "run_beast", local: "cbc_ciphers_hex", goName: "beastCBC", width: 2},
+	{pkg: "vulns", fn: "run_winshock", local: "wsfixed_ciphers", goName: "winshockFixed", width: 2},
+	{pkg: "vulns", fn: "run_winshock", local: "aria_ciphers", goName: "winshockARIA", width: 2},
+	{pkg: "vulns", fn: "run_winshock", local: "camellia_ciphers", goName: "winshockCamellia", width: 2},
+	{pkg: "vulns", fn: "run_winshock", local: "chacha_ccm_ciphers", goName: "winshockChaChaCCM", width: 2},
+	{pkg: "vulns", fn: "run_winshock", local: "more_excluded_ciphers", goName: "winshockMoreExcluded", width: 2},
+	{pkg: "vulns", fn: "run_winshock", local: "allowed_curves", goName: "winshockAllowedCurves", width: 2, strings: true},
+	{pkg: "vulns", fn: "run_robot", local: "cipherlist", goName: "robotRSA", width: 2},
+	{pkg: "vulns", fn: "run_robot", local: "aes_gcm_cbc_cipherlist", goName: "robotAESRSA", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "null_ciphers", goName: "nullCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "sslv2_null_ciphers", goName: "nullSSLv2", width: 3},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "anon_ciphers", goName: "anonCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "sslv2_anon_ciphers", goName: "anonSSLv2", width: 3},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "exp_ciphers", goName: "expCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "sslv2_exp_ciphers", goName: "expSSLv2", width: 3},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "low_ciphers", goName: "lowCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "sslv2_low_ciphers", goName: "lowSSLv2", width: 3},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "tdes_ciphers", goName: "tdesCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "sslv2_tdes_ciphers", goName: "tdesSSLv2", width: 3},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "obsoleted_ciphers", goName: "obsoletedCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "good_ciphers", goName: "goodCiphers", width: 2},
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "strong_ciphers", goName: "strongCiphers", width: 2},
+	// appended to obsoleted_ciphers unless the server has the 128 cipher limit bug
+	{pkg: "cipherlists", fn: "run_cipherlists", local: "obsoleted_ciphers", goName: "obsoletedNoSizeLimitBug", width: 2,
+		pattern: `\|\| obsoleted_ciphers="\$\{obsoleted_ciphers\}, ([^"]*)"`},
 }
 
 func main() {
-	src, err := os.ReadFile("../../upstream/testssl.sh")
+	src, err := os.ReadFile(root + "upstream/testssl.sh")
 	if err != nil {
 		fail(err)
 	}
-	commit, _ := os.ReadFile("../../upstream/COMMIT")
-	var out bytes.Buffer
-	fmt.Fprintf(&out, "// Code generated by cmd/genlists from upstream/testssl.sh (%s). DO NOT EDIT.\n\npackage vulns\n\n",
-		strings.Fields(string(commit))[0])
-	for _, l := range lists {
-		body := function(src, l.fn)
-		re := regexp.MustCompile(`(?m)^\s*local ` + l.local + `=["']([^"']*)["']`)
-		m := re.FindSubmatch(body)
-		if m == nil {
-			fail(fmt.Errorf("%s: local %s not found", l.fn, l.local))
-		}
-		fmt.Fprintf(&out, "// %s is %s in %s().\nvar %s = []string{", l.goName, l.local, l.fn, l.goName)
-		var items []string
-		if l.strings {
-			items = strings.Fields(string(m[1]))
-		} else {
-			items = codes(string(m[1]))
-		}
-		for i, it := range items {
-			if i > 0 {
-				out.WriteString(", ")
+	commit, _ := os.ReadFile(root + "upstream/COMMIT")
+	for _, pkg := range []string{"vulns", "cipherlists"} {
+		var out bytes.Buffer
+		fmt.Fprintf(&out, "// Code generated by cmd/genlists from upstream/testssl.sh (%s). DO NOT EDIT.\n\npackage %s\n\n",
+			strings.Fields(string(commit))[0], pkg)
+		for _, l := range lists {
+			if l.pkg != pkg {
+				continue
 			}
-			out.WriteString(strconv.Quote(it))
+			pattern := l.pattern
+			if pattern == "" {
+				pattern = `(?m)^\s*(?:local )?` + l.local + `=["']([^"']*)["']`
+			}
+			m := regexp.MustCompile(pattern).FindSubmatch(function(src, l.fn))
+			if m == nil {
+				fail(fmt.Errorf("%s: %s (%s) not found", l.fn, l.local, l.goName))
+			}
+			fmt.Fprintf(&out, "// %s is %s in %s().\nvar %s = []string{", l.goName, l.local, l.fn, l.goName)
+			items := strings.Fields(string(m[1]))
+			if !l.strings {
+				items = codes(string(m[1]), l.width)
+			}
+			for i, it := range items {
+				if i > 0 {
+					out.WriteString(", ")
+				}
+				out.WriteString(strconv.Quote(it))
+			}
+			out.WriteString("}\n\n")
 		}
-		out.WriteString("}\n\n")
-	}
-	formatted, err := format.Source(out.Bytes())
-	if err != nil {
-		fail(err)
-	}
-	if err := os.WriteFile("lists_gen.go", formatted, 0o644); err != nil {
-		fail(err)
+		formatted, err := format.Source(out.Bytes())
+		if err != nil {
+			fail(err)
+		}
+		if err := os.WriteFile(root+"internal/"+pkg+"/lists_gen.go", formatted, 0o644); err != nil {
+			fail(err)
+		}
 	}
 }
 
@@ -91,28 +120,23 @@ func function(src []byte, name string) []byte {
 	return src[start : start+1+end]
 }
 
-// codes turns "c0,28, 00,ff" or "C0,3D,C0,3F" (and SSLv2's "03,00,80, 04,00,80") into cipher codes.
-func codes(s string) []string {
-	var groups []string
-	if strings.Contains(s, ", ") {
-		groups = strings.Split(s, ", ")
-	} else {
-		parts := strings.Split(s, ",")
-		for i := 0; i+1 < len(parts); i += 2 {
-			groups = append(groups, parts[i]+","+parts[i+1])
+// codes turns a testssl.sh hex list ("c0,28, 00,ff", "C0,3D,C0,3F", "00, 23", SSLv2's "03,00,80, 04,00,80")
+// into cipher codes of width bytes each.
+func codes(s string, width int) []string {
+	var b []byte
+	for _, x := range strings.Split(strings.Join(strings.Fields(s), ""), ",") {
+		v, err := strconv.ParseUint(x, 16, 8)
+		if err != nil {
+			fail(fmt.Errorf("bad hex %q in %q", x, s))
 		}
+		b = append(b, byte(v))
+	}
+	if len(b)%width != 0 {
+		fail(fmt.Errorf("%d bytes is not a multiple of %d in %q", len(b), width, s))
 	}
 	var out []string
-	for _, g := range groups {
-		var b []byte
-		for _, x := range strings.Split(strings.TrimSpace(g), ",") {
-			v, err := strconv.ParseUint(strings.TrimSpace(x), 16, 8)
-			if err != nil {
-				fail(fmt.Errorf("bad hex %q in %q", x, g))
-			}
-			b = append(b, byte(v))
-		}
-		out = append(out, ciphers.CodeOf(b))
+	for i := 0; i < len(b); i += width {
+		out = append(out, ciphers.CodeOf(b[i:i+width]))
 	}
 	return out
 }

@@ -91,3 +91,12 @@ func TestDHGroupDoesNotChangeKeyScore(t *testing.T) {
 		t.Errorf("key exchange score %s, want 100 (testssl.sh ignores the DH group)", got)
 	}
 }
+
+func TestExportCap(t *testing.T) {
+	s := modern()
+	s.Protocols[model.TLS10] = model.Offered
+	s.Ciphers = append(s.Ciphers, model.OfferedCipher{Protocol: model.TLS10, Code: "03"}) // EXP-RC4-MD5
+	if got := get(t, Rate(s), "overall_grade"); got != "F" {
+		t.Errorf("grade with an export cipher = %s, want F", got)
+	}
+}

@@ -101,13 +101,15 @@ Each is ported faithfully, with a comment where it lives:
 - LOGJAM-common_primes is the only place the DH group of TLS 1.2 is reported. It can differ from `DH_groups`,
   which lists the RFC 7919 groups the server supports (often only with TLS 1.3).
 - The TLS 1.3-only text of CRIME reads "TLS 1.3eonly" (typo kept, the report has to match).
+- The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
+  OBSOLETED list loses 8 ciphers on servers with the 128 cipher limit bug (`SERVER_SIZE_LIMIT_BUG`).
 
 ## Milestones
 
 1. **Derive layer, offline (in progress).** Rating done (99.87% of the corpus). Vulnerabilities done (99.58%,
    the rest are old reports and broken scans): 21 checks, of which on average 7.3 need a probe; `vulns.Needs`
-   tells the probe engine which. Client simulation predictor at 97.6%. Next: the cipher categories
-   (`cipherlist_*`), forward secrecy, then the server defaults.
+   tells the probe engine which. Cipher categories done (100%, no probe needed; the rating's export cap now
+   comes from them). Client simulation predictor at 97.6%. Next: forward secrecy, then the server defaults.
 2. **Probe engine** against lab targets: protocol and cipher enumeration, groups, certificates.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses.
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

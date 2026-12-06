@@ -34,6 +34,9 @@ var protoIDs = map[string]model.Protocol{
 func FromScanResult(sr *report.ScanResult) *model.Server {
 	s := &model.Server{Protocols: map[model.Protocol]model.Offer{}, Service: sr.Service}
 	s.Port, _ = strconv.Atoi(sr.Port)
+	if f, ok := sr.Get("pretest", "pre_128cipher"); ok && f.Finding == "128 cipher limit bug" {
+		s.SizeLimitBug = true
+	}
 	if strings.Contains(sr.Service, "ASSUME_HTTP set") {
 		// "Couldn't determine service -- ASSUME_HTTP set": testssl.sh carries on with SERVICE=HTTP
 		s.Service = "HTTP"
@@ -83,9 +86,6 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 	reorderCiphers(s, sr)
 	readGroups(s, sr)
 
-	if f, ok := sr.Get("ciphers", "cipherlist_EXPORT"); ok && f.Finding == "offered" {
-		s.ExportOffered = true
-	}
 	if f, ok := sr.Get("fs", "FS"); ok && strings.HasPrefix(f.Finding, "No ciphers supporting") {
 		s.NoFS = true
 	}

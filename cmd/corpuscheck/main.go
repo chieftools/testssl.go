@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chieftools/testssl.go/internal/cipherlists"
 	"github.com/chieftools/testssl.go/internal/clientsim"
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/rating"
@@ -25,11 +26,11 @@ import (
 func main() {
 	dir := flag.String("dir", "", "directory with testssl.sh JSON reports (*.json, may be gzipped)")
 	version := flag.String("version", "3.3dev", "only reports of this testssl.sh version")
-	section := flag.String("section", "rating", "section to check (rating, clientsim, vulns)")
+	section := flag.String("section", "rating", "section to check (rating, ciphers, clientsim, vulns)")
 	examples := flag.Int("examples", 3, "examples to show per mismatching ID")
 	groups := flag.String("groups", "keyshare", "clientsim: how servers pick the group (keyshare, supported)")
 	flag.Parse()
-	if *dir == "" || (*section != "rating" && *section != "clientsim" && *section != "vulns") {
+	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "clientsim" && *section != "vulns") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -90,6 +91,15 @@ func main() {
 					}
 				}
 				tallyClients(want, got)
+			} else if *section == "ciphers" {
+				want = sr.Sections["ciphers"]
+				if len(want) == 0 {
+					continue
+				}
+				got = cipherlists.Findings(m)
+				if ids(want) != ids(got) {
+					mismatch["(order)"]++
+				}
 			} else if *section == "vulns" {
 				want = sr.Sections["vulnerabilities"]
 				if len(want) == 0 {
