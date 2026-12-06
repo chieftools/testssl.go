@@ -1,0 +1,116 @@
+# Plan
+
+## Goal
+
+Produce the same report as testssl.sh 3.3dev for Cert Chief's scans, with:
+
+- **Few connections.** Every fact about a server is measured once; findings are derived from facts.
+- **Little CPU.** One process, handshakes in Go, no forks. The network has to be the bottleneck.
+- **One static binary** (`CGO_ENABLED=0`). Helper binaries are allowed but so far none are needed.
+
+## Why: what testssl.sh costs today (measured 2026-12-06)
+
+- **CPU:** a production scan uses about 47 s of CPU (median, with about 8 scans running at once). 59% of
+  that is kernel time, spent creating processes: one client simulation handshake starts about 168 processes.
+  The same scan on an idle machine takes 27.6 s.
+- **Connections:** one default scan opens about 235 connections. Before the `--connect-timeout` fix it was 351,
+  117 of them empty TCP pre-checks.
+- **Expected for testssl.go:** under 1 s of CPU and roughly 45–75 connections per scan. Cert Chief's ~4.5k
+  scans a day would drop from about 59 CPU-hours to under 1.
+
+## What Cert Chief's data says
+
+From 462k scans of 2,847 IPs (Sep–Dec 2026) and 2,379 full 3.3dev reports:
+
+- **Little variety.** 90 distinct protocol+cipher configurations, and the top 10 cover 79% of servers. The
+  median server supports 6 cipher/protocol combinations, the maximum is 48.
+- **No legacy vulnerabilities.** No server had SSLv2, SSLv3, Heartbleed, CCS, ROBOT, DROWN, FREAK, LOGJAM or
+  RC4. Most vulnerability findings follow from the protocol and cipher list without extra connections. Those
+  code paths can't be validated with production data, so they need lab targets.
+- **Stable results.** For the same domain and IP the grade changed in 0.26% of consecutive scans. About two
+  thirds of rescans are identical in every finding, once timestamp-like IDs are ignored.
+- **Flaky checks in testssl.sh.** A single failed TLS 1.3 probe anywhere in a scan adds the "TLS 1.3 is not
+  supported" warning (A+ becomes A-) even when TLS 1.3 works. This explains most of the A+/A- flapping in the
+  scan histories. About 3% of scans contain a connection problem finding.
+
+## Architecture
+
+```
+probe  ->  model  ->  derive  ->  report (testssl.sh JSON)
+```
+
+- **probe:** the only part that talks to the network.
+  - **Hello probes:** its own TLS record layer, for probes that only need the ServerHello (most of them).
+  - **Full handshakes:** `utls` replays the recorded client hellos and completes handshakes, including
+    TLS 1.3 certificate retrieval.
+  - **Legacy:** `zcrypto` for SSLv3, export ciphers and lenient x509 parsing.
+  - **Post-quantum:** stdlib `crypto/mlkem` for X25519MLKEM768.
+  - **Scheduling:** one scheduler per target, with a connection budget, a minimum delay between connections
+    (like testssl.sh's `--connect-delay`) and retries with backoff, so one failed connection doesn't change
+    the result.
+- **model:** [`internal/model`](../internal/model). Facts only, no findings.
+- **derive:** one package per report section, pure functions of the model, tested against the corpus.
+- **report:** [`internal/report`](../internal/report). It has to write sections incrementally as testssl.sh
+  does, because Cert Chief parses the pretty JSON while the scan runs.
+
+## Connection budget for a typical server
+
+These are estimates, to be replaced by measurements once the probe engine exists.
+
+| Area | testssl.sh | testssl.go | How |
+|---|---|---|---|
+| Protocols | ~15 | 6 | one hello per protocol |
+| Ciphers and order | ~100+ | ~12 | offer everything, remove the cipher the server picked, repeat; one reversed probe per protocol for the order |
+| Groups and signature algorithms | ~40 | ~15 | the same elimination |
+| Certificates, resumption, no-SNI, HTTP | ~25 | ~7 | one handshake per key type, resumption on that handshake, one HTTP request |
+| Vulnerabilities | ~30 | ~4 | derived from the model, except Heartbleed (only if heartbeat is offered), CCS, Ticketbleed (only with tickets), ROBOT (only with RSA key transport), renegotiation, fallback SCSV |
+| Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
+| **Total** | **~235** | **~45–75** | |
+
+## Client simulation
+
+`internal/clientsim` predicts what each of the 33 clients negotiates. It works from the recorded ClientHello
+bytes, which is what testssl.sh actually sends, combined with the server's protocols, cipher order and groups.
+Against the corpus, 97.6% of 78,507 client simulations match testssl.sh exactly, and 98.3% get protocol and
+cipher right. The misses fall into a few groups:
+
+- **TLS 1.3 servers testssl.sh reports as having no cipher order still have one.** BoringSSL- and s2n-style
+  servers pick AES-128-GCM over a client's AES-256 preference. About 600 misses. The probe engine can measure
+  this with two TLS 1.3 probes, a fact testssl.sh doesn't report.
+- **DH group for clients without ffdhe groups.** The server falls back to its default group, often a different
+  size. About 110 misses. Also a measurable fact.
+- **Client quirks**, e.g. Java 11's TLS 1.3 against Google servers. About 100 misses.
+- **Flaky protocol detection in testssl.sh** (`TLS1_3: unexpected results`).
+
+Proposal: predict all clients, and do real handshakes for a few canary clients chosen to cover the distinct
+hello families. If a canary disagrees with its prediction, replay all clients for that server.
+
+## Quirks of testssl.sh found so far
+
+Each is ported faithfully, with a comment where it lives:
+
+- The "No AEAD ciphers offered" grade cap can't trigger: none of the cipher lists it tests contains "AEAD".
+- The DH group size never changes the key exchange score: `set_key_str_score` has no case for "DHE".
+- The "64 bit block ciphers with TLS 1.1" (SWEET32) cap is only set with `--ssl-native`, never with sockets.
+- `determine_cert_compression` and the TLS 1.3 detection in `determine_optimal_sockets_params` set the TLS 1.3
+  warning on any failed handshake.
+
+## Milestones
+
+1. **Derive layer, offline (in progress).** Rating done (99.87% of the corpus). Client simulation predictor at
+   97.6%. Next: the vulnerability findings derived from protocols and ciphers (BEAST, LUCKY13, SWEET32, POODLE,
+   FREAK, LOGJAM, RC4, DROWN hints, `cipherlist_*`), forward secrecy, then the server defaults.
+2. **Probe engine** against lab targets: protocol and cipher enumeration, groups, certificates.
+3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses.
+4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of
+   `cmd/corpuscheck` (it ignores IDs that change on every scan, like `HTTP_headerTime`).
+5. **Switch** Cert Chief to testssl.go, keeping testssl.sh as a fallback.
+
+## Decisions still open
+
+- **HTML report.** Cert Chief stores `results.html`. Options: render it from the JSON in testssl.go, render it
+  in Cert Chief, or drop it.
+- **Cheap rescans.** Reuse the previous model when a fingerprint of about 6 probes, the certificates and the
+  headers is unchanged, with a full scan at least daily.
+- **How strict to be about testssl.sh's flakiness.** testssl.go measures carefully and retries, so where
+  testssl.sh's result was caused by a failed probe, testssl.go will differ, deliberately.

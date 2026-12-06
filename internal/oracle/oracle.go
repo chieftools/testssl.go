@@ -1,0 +1,261 @@
+// Package oracle rebuilds a model.Server from the findings of a testssl.sh report.
+//
+// This is test tooling: it lets the code that turns a model into findings (rating, derived vulnerabilities,
+// client simulation predictions) be checked offline against thousands of real testssl.sh reports, without
+// connecting to a single server. Where a fact can be derived from other facts (like RC4 on TLS 1.1 from the
+// cipher list), the oracle deliberately leaves it out so the derivation gets tested too.
+package oracle
+
+import (
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/chieftools/testssl.go/internal/ciphers"
+	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/report"
+)
+
+var (
+	cipherID   = regexp.MustCompile(`^cipher-(ssl2|ssl3|tls1|tls1_1|tls1_2|tls1_3)_x([0-9a-f]+)$`)
+	kxBits     = regexp.MustCompile(`^\S+\s+x[0-9a-f]+\s+\S+\s+(DH|ECDH|ECDH/MLKEM|RSA|ECDH/X25519MLKEM768)\s+(\d+)\s`)
+	certSuffix = regexp.MustCompile(`^(.*?)(?: <hostCert#(\d+)>)?$`)
+	keySize    = regexp.MustCompile(`^(\S+) (\d+) bits`)
+	storeCode  = regexp.MustCompile(`(\S+) (\([^)]*\))`)
+)
+
+var protoIDs = map[string]model.Protocol{
+	"SSLv2": model.SSLv2, "SSLv3": model.SSLv3, "TLS1": model.TLS10,
+	"TLS1_1": model.TLS11, "TLS1_2": model.TLS12, "TLS1_3": model.TLS13,
+}
+
+// FromScanResult rebuilds the model of a server from its scan result.
+func FromScanResult(sr *report.ScanResult) *model.Server {
+	s := &model.Server{Protocols: map[model.Protocol]model.Offer{}}
+
+	for id, p := range protoIDs {
+		f, ok := sr.Get("protocols", id)
+		if !ok {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(f.Finding, "offered"):
+			s.Protocols[p] = model.Offered
+		case strings.HasPrefix(f.Finding, "not offered"), strings.HasPrefix(f.Finding, "likely not offered"),
+			strings.HasPrefix(f.Finding, "connection failed rather than downgrading"):
+			s.Protocols[p] = model.NotOffered
+		}
+		if p == model.TLS12 && s.Protocols[p] == model.NotOffered {
+			if strings.Contains(f.Finding, "downgraded") {
+				s.TLS12 = model.TLS12Downgraded
+			} else {
+				s.TLS12 = model.TLS12NotOffered
+			}
+		}
+	}
+
+	for _, f := range sr.Sections["serverPreferences"] {
+		m := cipherID.FindStringSubmatch(f.ID)
+		if m == nil {
+			continue
+		}
+		p, _ := model.ProtocolByName(m[1])
+		oc := model.OfferedCipher{Protocol: p, Code: m[2]}
+		if k := kxBits.FindStringSubmatch(f.Finding); k != nil {
+			oc.KxAlgo = k[1]
+			oc.KxBits, _ = strconv.Atoi(k[2])
+		}
+		s.Ciphers = append(s.Ciphers, oc)
+	}
+
+	// determine_cert_compression writes an empty certificate_compression finding when its TLS 1.3 handshake
+	// fails, and then sets the "TLS 1.3 is not supported" grade warning, even if TLS 1.3 was found before.
+	if f, ok := sr.Get("serverDefaults", "certificate_compression"); ok && f.Finding == "" {
+		s.TLS13Missing = true
+	}
+
+	reorderCiphers(s, sr)
+	readGroups(s, sr)
+
+	if f, ok := sr.Get("ciphers", "cipherlist_EXPORT"); ok && f.Finding == "offered" {
+		s.ExportOffered = true
+	}
+	if f, ok := sr.Get("fs", "FS"); ok && strings.HasPrefix(f.Finding, "No ciphers supporting") {
+		s.NoFS = true
+	}
+
+	certs := map[int]*model.Cert{}
+	var order []int
+	cert := func(n int) *model.Cert {
+		if c, ok := certs[n]; ok {
+			return c
+		}
+		certs[n] = &model.Cert{}
+		order = append(order, n)
+		return certs[n]
+	}
+	for _, f := range sr.Sections["serverDefaults"] {
+		m := certSuffix.FindStringSubmatch(f.ID)
+		id, n := m[1], 1
+		if m[2] != "" {
+			n, _ = strconv.Atoi(m[2])
+		}
+		switch id {
+		case "cert_keySize":
+			if k := keySize.FindStringSubmatch(f.Finding); k != nil {
+				c := cert(n)
+				c.KeyAlgo = k[1]
+				c.KeyBits, _ = strconv.Atoi(k[2])
+			}
+		case "cert_signatureAlgorithm":
+			c := cert(n)
+			c.SigSHA1 = strings.Contains(f.Finding, "SHA1")
+			c.SigMD2 = strings.Contains(f.Finding, "MD2")
+			c.SigMD5 = strings.Contains(f.Finding, "MD5")
+		case "cert_chain_of_trust":
+			c := cert(n)
+			switch {
+			case strings.HasPrefix(f.Finding, "Issuer removed"):
+				c.IssuerRemoved = true
+			case strings.HasPrefix(f.Finding, "failed "):
+				code := strings.TrimPrefix(f.Finding, "failed ")
+				code = code[:strings.LastIndex(code, ".")]
+				c.TrustIssues = append(c.TrustIssues, trustIssue(code))
+			case strings.HasPrefix(f.Finding, "Some certificate trust checks failed -> "):
+				failed, _, _ := strings.Cut(strings.TrimPrefix(f.Finding, "Some certificate trust checks failed -> "), ", OK ->")
+				matches := storeCode.FindAllStringSubmatch(failed, -1)
+				// notok_was is built by prepending, so the stores appear in reverse order of checking
+				for i := len(matches) - 1; i >= 0; i-- {
+					if !strings.Contains(matches[i][1], "Java") {
+						c.TrustIssues = append(c.TrustIssues, trustIssue(matches[i][2]))
+					}
+				}
+			}
+		case "cert_trust":
+			if strings.HasPrefix(f.Finding, "certificate does not match supplied URI") {
+				cert(n).NameMismatch = true
+			}
+		case "cert_expirationStatus":
+			if f.Finding == "expired" {
+				cert(n).Expired = true
+			}
+		case "cert_caIssuers":
+			if f.Finding == "selfsigned" {
+				cert(n).SelfSigned = true
+			}
+		case "cert_crlRevoked", "cert_ocspRevoked":
+			c := cert(n)
+			if f.Finding == "revoked" {
+				c.Revoked = true
+			}
+		}
+	}
+	for _, n := range order {
+		s.Certs = append(s.Certs, *certs[n])
+	}
+
+	if f, ok := sr.Get("headerResponse", "HSTS_time"); ok {
+		switch {
+		case strings.HasPrefix(f.Finding, "misconfiguration"):
+			s.HSTS = model.HSTSMisconfigured
+		case strings.HasPrefix(f.Finding, "0. HSTS is disabled"):
+			s.HSTS = model.HSTSDisabled
+		case strings.HasPrefix(f.Finding, "max-age too short"):
+			s.HSTS = model.HSTSTooShort
+		}
+	}
+
+	vuln := func(id string) bool {
+		f, ok := sr.Get("vulnerabilities", id)
+		return ok && strings.HasPrefix(f.Finding, "VULNERABLE")
+	}
+	s.Heartbleed = vuln("heartbleed")
+	s.CCSInjection = vuln("CCS")
+	s.Ticketbleed = vuln("ticketbleed")
+	s.ROBOT = vuln("ROBOT")
+	s.CRIME = vuln("CRIME_TLS")
+	s.DROWN = vuln("DROWN")
+	s.RC4Offered = vuln("RC4")
+	s.InsecureRenego = vuln("secure_renego")
+	if f, ok := sr.Get("vulnerabilities", "BEAST"); ok && strings.Contains(f.Finding, "no higher protocols as mitigation") {
+		s.BEASTUnmitigated = true
+	}
+	s.POODLE = vuln("POODLE_SSL")
+	if f, ok := sr.Get("vulnerabilities", "fallback_SCSV"); ok && strings.Contains(f.Finding, "vulnerable to POODLE SSL") {
+		s.POODLE = true
+	}
+	return s
+}
+
+var orderIDs = map[model.Protocol]string{
+	model.SSLv3: "SSLv3", model.TLS10: "TLSv1", model.TLS11: "TLSv1_1", model.TLS12: "TLSv1_2", model.TLS13: "TLSv1_3",
+}
+
+// reorderCiphers puts the ciphers in server order (cipherorder_TLSv1_2) and records who picks the cipher.
+func reorderCiphers(s *model.Server, sr *report.ScanResult) {
+	s.Order = map[model.Protocol]model.CipherOrder{}
+	for p, name := range orderIDs {
+		if f, ok := sr.Get("serverPreferences", "cipher_order-"+p.Name()); ok {
+			switch {
+			case strings.Contains(f.Finding, "prioritizes ChaCha"):
+				s.Order[p] = model.OrderServerChaCha
+			case strings.HasPrefix(f.Finding, "server"):
+				s.Order[p] = model.OrderServer
+			default:
+				s.Order[p] = model.OrderClient
+			}
+		}
+		f, ok := sr.Get("serverPreferences", "cipherorder_"+name)
+		if !ok {
+			continue
+		}
+		rank := map[string]int{}
+		for i, n := range strings.Fields(f.Finding) {
+			if c, ok := ciphers.ByName(n); ok {
+				rank[c.Code] = i + 1
+			}
+		}
+		var these []model.OfferedCipher
+		var rest []model.OfferedCipher
+		for _, c := range s.Ciphers {
+			if c.Protocol == p {
+				these = append(these, c)
+			} else {
+				rest = append(rest, c)
+			}
+		}
+		sort.SliceStable(these, func(i, j int) bool {
+			ri, rj := rank[these[i].Code], rank[these[j].Code]
+			if ri == 0 {
+				ri = 1 << 20
+			}
+			if rj == 0 {
+				rj = 1 << 20
+			}
+			return ri < rj
+		})
+		s.Ciphers = append(rest, these...)
+	}
+}
+
+func readGroups(s *model.Server, sr *report.ScanResult) {
+	for _, id := range []string{"FS_KEMs", "FS_ECDHE_curves"} {
+		if f, ok := sr.Get("fs", id); ok && f.Severity != "MEDIUM" {
+			s.Groups = append(s.Groups, strings.Fields(f.Finding)...)
+		}
+	}
+	if f, ok := sr.Get("fs", "DH_groups"); ok {
+		s.DHGroup = f.Finding
+		if m := regexp.MustCompile(`(\d+) bits|ffdhe(\d+)`).FindStringSubmatch(f.Finding); m != nil {
+			s.DHBits, _ = strconv.Atoi(m[1] + m[2])
+		}
+	}
+}
+
+func trustIssue(code string) model.TrustIssue {
+	if strings.Contains(code, "chain incomplete") {
+		return model.TrustIssue{Code: code, Cap: "B"}
+	}
+	return model.TrustIssue{Code: code, Cap: "T"}
+}

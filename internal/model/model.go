@@ -1,0 +1,167 @@
+// Package model holds what testssl.go knows about a server.
+//
+// The probe engine measures each fact once and records it here; every finding of the report, the rating
+// included, is computed from this model. That is how testssl.go avoids the repeated connections testssl.sh
+// makes when several sections need the same fact.
+package model
+
+// Protocol is an SSL/TLS protocol version.
+type Protocol int
+
+const (
+	SSLv2 Protocol = iota
+	SSLv3
+	TLS10
+	TLS11
+	TLS12
+	TLS13
+)
+
+// Protocols lists all protocols, oldest first.
+var Protocols = []Protocol{SSLv2, SSLv3, TLS10, TLS11, TLS12, TLS13}
+
+// Name returns the protocol as testssl.sh uses it in IDs ("ssl2", "tls1_2").
+func (p Protocol) Name() string {
+	return [...]string{"ssl2", "ssl3", "tls1", "tls1_1", "tls1_2", "tls1_3"}[p]
+}
+
+// ProtocolByName parses the names of Protocol.Name.
+func ProtocolByName(name string) (Protocol, bool) {
+	for _, p := range Protocols {
+		if p.Name() == name {
+			return p, true
+		}
+	}
+	return 0, false
+}
+
+// Offer is whether a server offers something.
+type Offer int
+
+const (
+	Unknown Offer = iota
+	Offered
+	NotOffered
+)
+
+// CipherOrder says who picks the cipher suite.
+type CipherOrder int
+
+const (
+	OrderUnknown CipherOrder = iota
+	// OrderServer: the server picks its most preferred cipher the client offers.
+	OrderServer
+	// OrderServerChaCha: like OrderServer, but ChaCha20 wins when the client prefers it.
+	OrderServerChaCha
+	// OrderClient: the server picks the client's most preferred cipher it supports.
+	OrderClient
+)
+
+// CiphersFor returns the ciphers offered for a protocol, in server order.
+func (s *Server) CiphersFor(p Protocol) []OfferedCipher {
+	var out []OfferedCipher
+	for _, c := range s.Ciphers {
+		if c.Protocol == p {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// TLS12Absence says how TLS 1.2 is missing, which testssl.sh rates differently.
+type TLS12Absence int
+
+const (
+	TLS12Present TLS12Absence = iota
+	// TLS12NotOffered: no TLS 1.2 handshake possible and no lower protocol either.
+	TLS12NotOffered
+	// TLS12Downgraded: asking for TLS 1.2 gets a lower protocol.
+	TLS12Downgraded
+)
+
+// OfferedCipher is a cipher suite the server accepts for a protocol.
+type OfferedCipher struct {
+	Protocol Protocol
+	Code     string // see ciphers.Cipher.Code
+	// KxBits is the size of the ephemeral key exchange as shown by testssl.sh ("DH 2048" -> 2048), 0 if unknown.
+	KxBits int
+	KxAlgo string // "DH", "ECDH", ...
+}
+
+// Cert is one of the server's certificates (testssl.sh's <hostCert#N>).
+type Cert struct {
+	// KeyAlgo is testssl.sh's short key algorithm: "RSA", "EC", "DSA", "DH", "EdDSA", "ML-DSA", "SLH-DSA".
+	KeyAlgo string
+	KeyBits int
+
+	SigSHA1, SigMD2, SigMD5 bool
+	RSAExponent1            bool
+
+	NameMismatch bool
+	Expired      bool
+	SelfSigned   bool
+	// IssuerRemoved: the issuer was actively removed from root stores (e.g. TrustCor).
+	IssuerRemoved bool
+	// TrustIssues are the chain of trust problems testssl.sh rates, in the order found. Each is the code
+	// testssl.sh puts in the grade cap reason, e.g. "(chain incomplete)", with the cap it causes ("B" or "T").
+	TrustIssues []TrustIssue
+	// Revocation problems from the CRL or OCSP check.
+	Revoked         bool
+	RevocationIssue string
+}
+
+// TrustIssue is a chain of trust problem.
+type TrustIssue struct {
+	Code string
+	Cap  string
+}
+
+// HSTSWarning is the rating warning caused by the HSTS header, empty if none.
+type HSTSWarning string
+
+const (
+	HSTSOK            HSTSWarning = ""
+	HSTSMisconfigured HSTSWarning = "HSTS max-age is misconfigured"
+	HSTSDisabled      HSTSWarning = "HSTS is disabled"
+	HSTSTooShort      HSTSWarning = "HSTS max-age is too short"
+)
+
+// Server is everything known about one server (IP address and port).
+type Server struct {
+	StartTLS bool
+
+	Protocols map[Protocol]Offer
+	TLS12     TLS12Absence
+	// TLS13Missing records that some check found TLS 1.3 not to work (a grade warning in testssl.sh).
+	TLS13Missing bool
+
+	// Ciphers the server accepts per protocol, in server preference order where the server has one.
+	Ciphers []OfferedCipher
+	// Order says who picks the cipher, per protocol.
+	Order map[Protocol]CipherOrder
+
+	// Groups are the (EC)DHE groups and KEMs the server supports, OpenSSL names ("X25519", "prime256v1",
+	// "X25519MLKEM768"). Their server preference order is not known.
+	Groups []string
+	// DHGroup is the finite field group of DHE ciphers ("ffdhe2048", "RFC3526/Oakley Group 14", ...), DHBits its size.
+	DHGroup string
+	DHBits  int
+
+	ExportOffered bool
+	NoFS          bool
+
+	Certs []Cert
+
+	HSTS        HSTSWarning
+	HPKPProblem bool
+
+	Heartbleed, CCSInjection, Ticketbleed, ROBOT bool
+	CRIME, POODLE, DROWN                         bool
+	// BEASTUnmitigated: CBC ciphers on SSLv3/TLS 1.0 without a higher protocol.
+	BEASTUnmitigated bool
+	RC4Offered       bool
+	InsecureRenego   bool
+}
+
+// Offers reports whether the server is known to offer the protocol.
+func (s *Server) Offers(p Protocol) bool { return s.Protocols[p] == Offered }

@@ -1,0 +1,4 @@
+# Scan reports of real servers never go in this repository, see docs/corpus.md
+/corpus/
+*.json.gz
+/testssl-go

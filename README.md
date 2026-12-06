@@ -1,0 +1,57 @@
+# testssl.go
+
+A Go reimplementation of [testssl.sh](https://github.com/testssl/testssl.sh) for Cert Chief. It aims to produce
+the same JSON report as testssl.sh 3.3dev while using as few connections and as little CPU as possible: one
+static binary in which the network, not the CPU, is the bottleneck.
+
+**Status:** groundwork. There is no scanner yet. What exists is the report format, the testssl.sh data files,
+the server model, a port of the rating, a predictor for the client simulations, and the tooling that checks
+all of it against real testssl.sh reports.
+
+## How it works
+
+testssl.sh runs its checks one after another, and many of them measure the same facts again: the cipher list,
+the protocols, the server's key exchange. testssl.go works differently:
+
+1. **Probe**: measure every fact about the server once (protocols, ciphers and their order, groups, signature
+   algorithms, extensions, certificates, session behaviour, HTTP response) into a [model](internal/model).
+2. **Derive**: compute every finding of the report from the model. This part is pure Go without network access,
+   so it can be tested against thousands of stored testssl.sh reports.
+3. **Write**: produce testssl.sh's JSON, so Cert Chief and other consumers need no changes.
+
+See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and the connection budget.
+
+## Staying in sync with testssl.sh
+
+- [`upstream/etc`](upstream/etc) holds testssl.sh's data files byte for byte, from the commit in
+  [`upstream/COMMIT`](upstream/COMMIT): cipher mapping, client handshakes, curves, DH primes, CA stores.
+- The derive code is checked against real testssl.sh reports with `cmd/corpuscheck` and the corpus tests, see
+  [docs/corpus.md](docs/corpus.md). Places where testssl.sh behaves differently than its code reads are documented
+  where they are ported (search for "testssl.sh" in the comments).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `upstream/` | testssl.sh's `etc/` data files, embedded |
+| `internal/report` | reading (and later writing) the testssl.sh JSON report |
+| `internal/ciphers` | `cipher-mapping.txt` |
+| `internal/model` | what is known about a server |
+| `internal/rating` | the rating section, port of `run_rating` and the grade caps |
+| `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, negotiation prediction |
+| `internal/oracle` | test tooling: rebuild a model from a testssl.sh report |
+| `cmd/corpuscheck` | compare derived findings with a directory of real reports |
+
+## Development
+
+```sh
+go test ./...
+TESTSSL_CORPUS=/path/to/reports go test ./internal/rating -run Corpus -v
+go run ./cmd/corpuscheck -dir /path/to/reports -section rating
+go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
+```
+
+## License
+
+GPLv2, like testssl.sh: testssl.go ports testssl.sh's logic and embeds its data files. The client simulation
+data comes from Qualys SSL Labs under CC BY 3.0 US, see the header of `upstream/etc/client-simulation.txt`.
