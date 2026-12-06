@@ -88,9 +88,10 @@ const (
 type OfferedCipher struct {
 	Protocol Protocol
 	Code     string // see ciphers.Cipher.Code
-	// KxBits is the size of the ephemeral key exchange as shown by testssl.sh ("DH 2048" -> 2048), 0 if unknown.
+	// KxAlgo and KxBits are the key exchange of the handshake that found the suite, as testssl.sh shows it:
+	// "ECDH" 253, "DH" 2048, "RSA" 0, "ECDH/MLKEM" 0 (bits only for ECDH and DH).
+	KxAlgo string
 	KxBits int
-	KxAlgo string // "DH", "ECDH", ...
 }
 
 // Cert is one of the server's certificates (testssl.sh's <hostCert#N>).

@@ -19,7 +19,6 @@ import (
 
 var (
 	cipherID   = regexp.MustCompile(`^cipher-(ssl2|ssl3|tls1|tls1_1|tls1_2|tls1_3)_x([0-9a-f]+)$`)
-	kxBits     = regexp.MustCompile(`^\S+\s+x[0-9a-f]+\s+\S+\s+(DH|ECDH|ECDH/MLKEM|RSA|ECDH/X25519MLKEM768)\s+(\d+)\s`)
 	certSuffix = regexp.MustCompile(`^(.*?)(?: <hostCert#(\d+)>)?$`)
 )
 
@@ -68,9 +67,11 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 		}
 		p, _ := model.ProtocolByName(m[1])
 		oc := model.OfferedCipher{Protocol: p, Code: m[2]}
-		if k := kxBits.FindStringSubmatch(f.Finding); k != nil {
-			oc.KxAlgo = k[1]
-			oc.KxBits, _ = strconv.Atoi(k[2])
+		// "TLSv1.2   xc02f   ECDHE-RSA-AES128-GCM-SHA256   ECDH 253   AESGCM ...": the fourth field is the key
+		// exchange, followed by its bits for ECDH and DH
+		if fields := strings.Fields(f.Finding); len(fields) > 4 {
+			oc.KxAlgo = fields[3]
+			oc.KxBits, _ = strconv.Atoi(fields[4])
 		}
 		s.Ciphers = append(s.Ciphers, oc)
 	}

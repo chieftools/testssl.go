@@ -59,8 +59,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 
 | Area | testssl.sh | testssl.go | How |
 |---|---|---|---|
-| Protocols | ~15 | 6 | one hello per protocol |
-| Ciphers and order | ~100+ | ~12 | offer everything, remove the cipher the server picked, repeat; one reversed probe per protocol for the order |
+| Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
 | Groups and signature algorithms | ~40 | ~15 | the same elimination |
 | Certificates, resumption, no-SNI, HTTP | ~25 | ~7 | one handshake per key type, resumption on that handshake, one HTTP request |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
@@ -116,6 +115,12 @@ Each is ported faithfully, with a comment where it lives:
   certificate, not on its key.
 - The issuer CN of an intermediate in `intermediate_cert_chain` is read from the 7 lines after "Issuer:" in
   OpenSSL's text output, which reach into the subject when the issuer name has fewer than 3 parts.
+- testssl.sh finds the cipher suites its OpenSSL supports with `s_client` and the others with its own
+  hello, which offers other groups (ffdhe2048 among them). The key exchange shown for a suite depends on the
+  hello that found it, so it depends on the OpenSSL of the testssl.sh image (3.5.9 now). See docs/lab.md.
+- testssl.sh decides the cipher order once for TLS 1.3 and once for all protocols below, with two hellos
+  each; when the server has a single suite in common with them, both picks are the same, which counts as a
+  server order.
 - The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
   OBSOLETED list loses 8 ciphers on servers with the 128 cipher limit bug (`SERVER_SIZE_LIMIT_BUG`).
 
@@ -130,7 +135,10 @@ Each is ported faithfully, with a comment where it lives:
    testssl.sh ships. The rating's certificate caps and key score, and DROWN's RSA fingerprint, come from
    the same code (`serverdefaults.Rating`), so the model holds only the certificates as sent and the
    revocation lookups. Client simulation predictor at 97.6%. Next: the probe engine.
-2. **Probe engine** against lab targets: protocol and cipher enumeration, groups, certificates.
+2. **Probe engine** against lab targets (in progress, see docs/lab.md). Protocols (SSLv2 to TLS 1.3), cipher
+   suites per protocol with their key exchange, and the cipher order are done, identical to testssl.sh on
+   three lab servers. Next: groups and signature algorithms (`run_fs`), certificates (a full TLS 1.3
+   handshake), resumption and the other server defaults probes, the HTTP request, the vulnerability probes.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

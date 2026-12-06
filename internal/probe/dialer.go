@@ -1,0 +1,136 @@
+package probe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"sync"
+	"time"
+)
+
+// Dialer opens the connections of a scan: at most one per MinDelay, each with a deadline of Timeout, and a
+// connection that couldn't be made or timed out without any reply is tried again, up to Retries times.
+type Dialer struct {
+	Timeout  time.Duration
+	MinDelay time.Duration
+	Retries  int
+	// DialContext replaces net.Dialer's, for tests.
+	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	mu    sync.Mutex
+	next  time.Time
+	conns int
+}
+
+// NewDialer returns a Dialer with testssl.go's defaults: 10 s timeout, 2 retries, no delay.
+func NewDialer() *Dialer { return &Dialer{Timeout: 10 * time.Second, Retries: 2} }
+
+// Conns is the number of connections opened so far.
+func (d *Dialer) Conns() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conns
+}
+
+func (d *Dialer) dial(ctx context.Context, addr string) (net.Conn, error) {
+	d.mu.Lock()
+	now := time.Now()
+	wait := d.next.Sub(now)
+	if wait < 0 {
+		wait = 0
+	}
+	d.next = now.Add(wait + d.MinDelay)
+	d.conns++
+	d.mu.Unlock()
+	if wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	dial := d.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: d.Timeout}).DialContext
+	}
+	return dial(ctx, "tcp", addr)
+}
+
+// ErrUnreachable means no reply could be had from the server, retries included.
+var ErrUnreachable = errors.New("server unreachable")
+
+// ClientHello is a hello to send: Hello (testssl.sh's own) or OpenSSLHello.
+type ClientHello interface{ Record() []byte }
+
+// Hello sends h and returns the reply, answering a HelloRetryRequest with the second hello on the same
+// connection. A server that rejects the hello (an alert, or closing the connection) gives a Reply without
+// a ServerHello, not an error.
+func (d *Dialer) Hello(ctx context.Context, addr string, h ClientHello) (*Reply, error) {
+	var last error
+	for attempt := 0; attempt <= d.Retries; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		r, err := d.hello(ctx, addr, h)
+		if err == nil {
+			return r, nil
+		}
+		last = err
+		if !retryable(err) {
+			break
+		}
+	}
+	return nil, fmt.Errorf("%w: %v", ErrUnreachable, last)
+}
+
+type retryErr struct{ error }
+
+func retryable(err error) bool {
+	var re retryErr
+	return errors.As(err, &re)
+}
+
+func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply, error) {
+	c, err := d.dial(ctx, addr)
+	if err != nil {
+		return nil, retryErr{err}
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(d.Timeout))
+	rec := h.Record()
+	if _, err := c.Write(rec); err != nil {
+		return nil, retryErr{err}
+	}
+	r := &Reply{Alert: -1}
+	err = readReply(c, r)
+	if r.hrr && err == nil {
+		second, serr := secondHello(rec, r.hrrGroup, r.hrrCookie)
+		if serr != nil {
+			return &Reply{Alert: -1}, nil // testssl.sh gives up as well
+		}
+		r = &Reply{Alert: -1, Retried: true, sawServer: true}
+		ccs := []byte{0x14, 0x03, 0x03, 0x00, 0x01, 0x01}
+		if _, err := c.Write(append(ccs, second...)); err != nil {
+			return r, nil
+		}
+		err = readReply(c, r)
+	}
+	if err != nil && !r.OK() && r.Alert < 0 {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() && !r.sawServer {
+			return nil, retryErr{err}
+		}
+		if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !isReset(err) && !errors.Is(err, errMalformed) {
+			if !r.sawServer {
+				return nil, retryErr{err}
+			}
+		}
+	}
+	return r, nil
+}
