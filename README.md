@@ -5,8 +5,8 @@ the same JSON report as testssl.sh 3.3dev while using as few connections and as 
 static binary in which the network, not the CPU, is the bottleneck.
 
 **Status:** groundwork. There is no scanner yet. What exists is the report format, the testssl.sh data files,
-the server model, a port of the rating, a predictor for the client simulations, and the tooling that checks
-all of it against real testssl.sh reports.
+the server model, a port of the rating and of the vulnerability checks, a predictor for the client
+simulations, and the tooling that checks all of it against real testssl.sh reports.
 
 ## How it works
 
@@ -25,6 +25,9 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 
 - [`upstream/etc`](upstream/etc) holds testssl.sh's data files byte for byte, from the commit in
   [`upstream/COMMIT`](upstream/COMMIT): cipher mapping, client handshakes, curves, DH primes, CA stores.
+- [`upstream/testssl.sh`](upstream/testssl.sh) is the script of the same commit. It isn't run or embedded:
+  `go generate ./...` extracts the cipher lists of the vulnerability checks from it
+  (`internal/vulns/lists_gen.go`), so an upstream change to a list shows up as a diff.
 - The derive code is checked against real testssl.sh reports with `cmd/corpuscheck` and the corpus tests, see
   [docs/corpus.md](docs/corpus.md). Places where testssl.sh behaves differently than its code reads are documented
   where they are ported (search for "testssl.sh" in the comments).
@@ -33,21 +36,24 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 
 | Path | What |
 |---|---|
-| `upstream/` | testssl.sh's `etc/` data files, embedded |
+| `upstream/` | testssl.sh's `etc/` data files (embedded) and the script itself (source of generated lists) |
 | `internal/report` | reading (and later writing) the testssl.sh JSON report |
 | `internal/ciphers` | `cipher-mapping.txt` |
 | `internal/model` | what is known about a server |
 | `internal/rating` | the rating section, port of `run_rating` and the grade caps |
+| `internal/vulns` | the vulnerabilities section, and which of its checks need a probe |
 | `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, negotiation prediction |
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |
+| `cmd/genlists` | generate Go from the cipher lists in `upstream/testssl.sh` |
 
 ## Development
 
 ```sh
 go test ./...
-TESTSSL_CORPUS=/path/to/reports go test ./internal/rating -run Corpus -v
+TESTSSL_CORPUS=/path/to/reports go test ./internal/rating ./internal/vulns -run Corpus -v
 go run ./cmd/corpuscheck -dir /path/to/reports -section rating
+go run ./cmd/corpuscheck -dir /path/to/reports -section vulns
 go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
 ```
 

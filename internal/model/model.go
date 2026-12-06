@@ -5,6 +5,8 @@
 // makes when several sections need the same fact.
 package model
 
+import "strings"
+
 // Protocol is an SSL/TLS protocol version.
 type Protocol int
 
@@ -108,6 +110,9 @@ type Cert struct {
 	// Revocation problems from the CRL or OCSP check.
 	Revoked         bool
 	RevocationIssue string
+
+	// FingerprintSHA256 as testssl.sh writes it in cert_fingerprintSHA256 (upper case hex).
+	FingerprintSHA256 string
 }
 
 // TrustIssue is a chain of trust problem.
@@ -129,6 +134,11 @@ const (
 // Server is everything known about one server (IP address and port).
 type Server struct {
 	StartTLS bool
+	// Service is the application protocol testssl.sh detected ("HTTP", "SMTP", ...), "" when unknown.
+	Service string
+	Port    int
+	// ClientAuthRequired: the server requires a client certificate.
+	ClientAuthRequired bool
 
 	Protocols map[Protocol]Offer
 	TLS12     TLS12Absence
@@ -147,6 +157,24 @@ type Server struct {
 	DHGroup string
 	DHBits  int
 
+	// DHGroupTLS12 is the finite field group the server uses for DHE key exchange with TLS 1.2 and below,
+	// named as testssl.sh names it in LOGJAM-common_primes: "RFC7919/ffdhe2048", "RFC3526/Oakley Group 14",
+	// "Unknown DH group", ... Empty when the server offers no DHE cipher below TLS 1.3. DHGroupTLS12Bits is
+	// the size of its prime.
+	DHGroupTLS12     string
+	DHGroupTLS12Bits int
+	// ECDHECurves are the ECDHE curves the server supports, OpenSSL names, in testssl.sh's order.
+	ECDHECurves []string
+
+	// Extensions are the TLS extensions the server sent in any handshake, named as testssl.sh does
+	// ("session ticket/#35"), sorted by number.
+	Extensions []string
+
+	// HTTPHeaders: the HTTP response headers could be fetched. HTTPServer is the Server header line
+	// ("Server: nginx"), empty when there was none.
+	HTTPHeaders bool
+	HTTPServer  string
+
 	ExportOffered bool
 	NoFS          bool
 
@@ -161,6 +189,27 @@ type Server struct {
 	BEASTUnmitigated bool
 	RC4Offered       bool
 	InsecureRenego   bool
+
+	// Probes holds the verdicts of checks that need a dedicated connection (Heartbleed, CCS injection,
+	// ROBOT, renegotiation, ...), keyed by the testssl.sh finding ID. vulns.Needs says which ones a server
+	// needs: most are decided from the facts above without connecting.
+	Probes map[string]Verdict
+}
+
+// Verdict is the result of a probe as testssl.sh reports it.
+type Verdict struct {
+	Severity string
+	Finding  string
+}
+
+// HasExtension reports whether the server sent the TLS extension, by testssl.sh's name ("heartbeat").
+func (s *Server) HasExtension(name string) bool {
+	for _, e := range s.Extensions {
+		if n, _, _ := strings.Cut(e, "/#"); n == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Offers reports whether the server is known to offer the protocol.

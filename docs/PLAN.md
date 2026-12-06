@@ -63,7 +63,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 | Ciphers and order | ~100+ | ~12 | offer everything, remove the cipher the server picked, repeat; one reversed probe per protocol for the order |
 | Groups and signature algorithms | ~40 | ~15 | the same elimination |
 | Certificates, resumption, no-SNI, HTTP | ~25 | ~7 | one handshake per key type, resumption on that handshake, one HTTP request |
-| Vulnerabilities | ~30 | ~4 | derived from the model, except Heartbleed (only if heartbeat is offered), CCS, Ticketbleed (only with tickets), ROBOT (only with RSA key transport), renegotiation, fallback SCSV |
+| Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
 | **Total** | **~235** | **~45–75** | |
 
@@ -94,12 +94,20 @@ Each is ported faithfully, with a comment where it lives:
 - The "64 bit block ciphers with TLS 1.1" (SWEET32) cap is only set with `--ssl-native`, never with sockets.
 - `determine_cert_compression` and the TLS 1.3 detection in `determine_optimal_sockets_params` set the TLS 1.3
   warning on any failed handshake.
+- Winshock's shortcut for servers with the encrypt-then-mac or max fragment length extension can't trigger: it
+  matches the extension names against entries like `max fragment length/#1`.
+- BEAST writes no finding at all for a server that offers SSLv3 or TLS 1.0 without CBC ciphers, and doesn't
+  count TLS 1.3 as a "higher protocol" that mitigates it.
+- LOGJAM-common_primes is the only place the DH group of TLS 1.2 is reported. It can differ from `DH_groups`,
+  which lists the RFC 7919 groups the server supports (often only with TLS 1.3).
+- The TLS 1.3-only text of CRIME reads "TLS 1.3eonly" (typo kept, the report has to match).
 
 ## Milestones
 
-1. **Derive layer, offline (in progress).** Rating done (99.87% of the corpus). Client simulation predictor at
-   97.6%. Next: the vulnerability findings derived from protocols and ciphers (BEAST, LUCKY13, SWEET32, POODLE,
-   FREAK, LOGJAM, RC4, DROWN hints, `cipherlist_*`), forward secrecy, then the server defaults.
+1. **Derive layer, offline (in progress).** Rating done (99.87% of the corpus). Vulnerabilities done (99.58%,
+   the rest are old reports and broken scans): 21 checks, of which on average 7.3 need a probe; `vulns.Needs`
+   tells the probe engine which. Client simulation predictor at 97.6%. Next: the cipher categories
+   (`cipherlist_*`), forward secrecy, then the server defaults.
 2. **Probe engine** against lab targets: protocol and cipher enumeration, groups, certificates.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses.
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

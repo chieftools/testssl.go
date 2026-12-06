@@ -19,16 +19,17 @@ import (
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/rating"
 	"github.com/chieftools/testssl.go/internal/report"
+	"github.com/chieftools/testssl.go/internal/vulns"
 )
 
 func main() {
 	dir := flag.String("dir", "", "directory with testssl.sh JSON reports (*.json, may be gzipped)")
 	version := flag.String("version", "3.3dev", "only reports of this testssl.sh version")
-	section := flag.String("section", "rating", "section to check (rating, clientsim)")
+	section := flag.String("section", "rating", "section to check (rating, clientsim, vulns)")
 	examples := flag.Int("examples", 3, "examples to show per mismatching ID")
 	groups := flag.String("groups", "keyshare", "clientsim: how servers pick the group (keyshare, supported)")
 	flag.Parse()
-	if *dir == "" || (*section != "rating" && *section != "clientsim") {
+	if *dir == "" || (*section != "rating" && *section != "clientsim" && *section != "vulns") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -89,6 +90,21 @@ func main() {
 					}
 				}
 				tallyClients(want, got)
+			} else if *section == "vulns" {
+				want = sr.Sections["vulnerabilities"]
+				if len(want) == 0 {
+					continue
+				}
+				got = vulns.Findings(m)
+				for _, id := range vulns.Needs(m) {
+					probes[id]++
+				}
+				if ids(want) != ids(got) {
+					mismatch["(order)"]++
+					if len(shown["(order)"]) < *examples {
+						shown["(order)"] = append(shown["(order)"], fmt.Sprintf("%s %s: got %s", filepath.Base(file), sr.IP, ids(got)))
+					}
+				}
 			} else {
 				got = rating.Rate(m)
 			}
@@ -110,6 +126,17 @@ func main() {
 	if *section == "clientsim" {
 		printClients()
 	}
+	if *section == "vulns" {
+		total := 0
+		for _, n := range probes {
+			total += n
+		}
+		fmt.Printf("probes needed: %.2f per scan result:", float64(total)/float64(max(results, 1)))
+		for _, id := range sortedByCount(probes) {
+			fmt.Printf(" %s %d", id, probes[id])
+		}
+		fmt.Println()
+	}
 	fmt.Printf("%s: %d of %d scan results identical (%.2f%%)\n", *section, identical, results, 100*float64(identical)/float64(max(results, 1)))
 	ids := make([]string, 0, len(mismatch))
 	for id := range mismatch {
@@ -125,6 +152,18 @@ func main() {
 }
 
 var clientTotal, clientExact, clientProtoCipher int
+
+// probes counts per check how many servers need a dedicated probe for it (section vulns).
+var probes = map[string]int{}
+
+func sortedByCount(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return m[keys[i]] > m[keys[j]] || m[keys[i]] == m[keys[j]] && keys[i] < keys[j] })
+	return keys
+}
 
 // tallyClients counts per simulated client how often the prediction is exact, and how often protocol and
 // cipher are right (the key exchange group is harder to predict without knowing the server's group order).
@@ -185,6 +224,8 @@ func diff(want, got []report.Finding) map[string]string {
 			out[id] = fmt.Sprintf("missing, want %s %q", wf.Severity, wf.Finding)
 		case gf.Severity != wf.Severity || gf.Finding != wf.Finding:
 			out[id] = fmt.Sprintf("got %s %q, want %s %q", gf.Severity, gf.Finding, wf.Severity, wf.Finding)
+		case gf.CVE != wf.CVE || gf.CWE != wf.CWE:
+			out[id] = fmt.Sprintf("got CVE %q CWE %q, want %q %q", gf.CVE, gf.CWE, wf.CVE, wf.CWE)
 		}
 	}
 	for id, gf := range g {
@@ -193,4 +234,12 @@ func diff(want, got []report.Finding) map[string]string {
 		}
 	}
 	return out
+}
+
+func ids(fs []report.Finding) string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.ID)
+	}
+	return strings.Join(out, " ")
 }

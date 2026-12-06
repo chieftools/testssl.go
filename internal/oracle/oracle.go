@@ -32,7 +32,12 @@ var protoIDs = map[string]model.Protocol{
 
 // FromScanResult rebuilds the model of a server from its scan result.
 func FromScanResult(sr *report.ScanResult) *model.Server {
-	s := &model.Server{Protocols: map[model.Protocol]model.Offer{}}
+	s := &model.Server{Protocols: map[model.Protocol]model.Offer{}, Service: sr.Service}
+	s.Port, _ = strconv.Atoi(sr.Port)
+	if strings.Contains(sr.Service, "ASSUME_HTTP set") {
+		// "Couldn't determine service -- ASSUME_HTTP set": testssl.sh carries on with SERVICE=HTTP
+		s.Service = "HTTP"
+	}
 
 	for id, p := range protoIDs {
 		f, ok := sr.Get("protocols", id)
@@ -144,6 +149,8 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 			if f.Finding == "selfsigned" {
 				cert(n).SelfSigned = true
 			}
+		case "cert_fingerprintSHA256":
+			cert(n).FingerprintSHA256 = f.Finding
 		case "cert_crlRevoked", "cert_ocspRevoked":
 			c := cert(n)
 			if f.Finding == "revoked" {
@@ -153,6 +160,33 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 	}
 	for _, n := range order {
 		s.Certs = append(s.Certs, *certs[n])
+	}
+	if f, ok := sr.Get("serverDefaults", "clientAuth"); ok && f.Finding == "required" {
+		s.ClientAuthRequired = true
+	}
+	if f, ok := sr.Get("serverDefaults", "TLS_extensions"); ok && f.Finding != "(none)" {
+		for _, e := range strings.Split(f.Finding, "' '") {
+			if e = strings.Trim(e, "' "); e != "" {
+				s.Extensions = append(s.Extensions, e)
+			}
+		}
+	}
+	if f, ok := sr.Get("headerResponse", "HTTP_status_code"); ok && f.Severity != "WARN" {
+		s.HTTPHeaders = true
+		if b, ok := sr.Get("headerResponse", "banner_server"); ok && !strings.HasPrefix(b.Finding, "No Server banner") {
+			s.HTTPServer = "Server: " + b.Finding
+		}
+	}
+	readDHGroupTLS12(s, sr)
+
+	// Verdicts of the checks that need their own connection. The vulns package only reads them for the
+	// servers it decides need the probe, so the decision itself is still tested.
+	s.Probes = map[string]model.Verdict{}
+	for _, id := range []string{"heartbleed", "CCS", "ticketbleed", "opossum", "ROBOT", "secure_renego",
+		"secure_client_renego", "CRIME_TLS", "BREACH", "fallback_SCSV", "winshock"} {
+		if f, ok := sr.Get("vulnerabilities", id); ok {
+			s.Probes[id] = model.Verdict{Severity: f.Severity, Finding: f.Finding}
+		}
 	}
 
 	if f, ok := sr.Get("headerResponse", "HSTS_time"); ok {
@@ -240,6 +274,9 @@ func reorderCiphers(s *model.Server, sr *report.ScanResult) {
 }
 
 func readGroups(s *model.Server, sr *report.ScanResult) {
+	if f, ok := sr.Get("fs", "FS_ECDHE_curves"); ok {
+		s.ECDHECurves = strings.Fields(f.Finding)
+	}
 	for _, id := range []string{"FS_KEMs", "FS_ECDHE_curves"} {
 		if f, ok := sr.Get("fs", id); ok && f.Severity != "MEDIUM" {
 			s.Groups = append(s.Groups, strings.Fields(f.Finding)...)
@@ -258,4 +295,35 @@ func trustIssue(code string) model.TrustIssue {
 		return model.TrustIssue{Code: code, Cap: "B"}
 	}
 	return model.TrustIssue{Code: code, Cap: "T"}
+}
+
+var dhBits = regexp.MustCompile(`\((\d+) bits\)|ffdhe(\d+)`)
+
+// readDHGroupTLS12 takes the TLS 1.2 DHE group from LOGJAM-common_primes, the only place testssl.sh reports
+// it, and its size from DH_groups or the key exchange of the DHE ciphers.
+func readDHGroupTLS12(s *model.Server, sr *report.ScanResult) {
+	f, ok := sr.Get("vulnerabilities", "LOGJAM-common_primes")
+	if !ok || strings.HasPrefix(f.Finding, "no DH key") {
+		return
+	}
+	s.DHGroupTLS12 = f.Finding
+	if f.Finding == "--" {
+		s.DHGroupTLS12 = "Unknown DH group"
+	}
+	if m := dhBits.FindStringSubmatch(s.DHGroupTLS12); m != nil {
+		s.DHGroupTLS12Bits, _ = strconv.Atoi(m[1] + m[2])
+		return
+	}
+	for _, c := range s.Ciphers {
+		if c.Protocol <= model.TLS12 && c.KxAlgo == "DH" && c.KxBits > s.DHGroupTLS12Bits {
+			s.DHGroupTLS12Bits = c.KxBits
+		}
+	}
+	if s.DHGroupTLS12Bits == 0 {
+		if g, ok := sr.Get("fs", "DH_groups"); ok {
+			if m := dhBits.FindStringSubmatch(g.Finding); m != nil && m[1] != "" {
+				s.DHGroupTLS12Bits, _ = strconv.Atoi(m[1])
+			}
+		}
+	}
 }
