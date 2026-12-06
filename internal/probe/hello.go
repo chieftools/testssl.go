@@ -199,9 +199,9 @@ func (h Hello) Record() []byte {
 			add(0x000b, []byte{0x01, 0x00}) // EC point formats: uncompressed
 		}
 		if v >= VersionTLS13 {
-			if strings.Contains(h.Mode, "all") {
-				add(0x001b, []byte{0x02, 0x00, 0x01}) // compress_certificate: zlib (HAS_ZLIB)
-			} else {
+			// compress_certificate: all methods when the reply needn't be decrypted; when it must, zlib if
+			// testssl.sh's OpenSSL can decompress it (HAS_ZLIB), which the image's can't
+			if !strings.Contains(h.Mode, "all") {
 				add(0x001b, []byte{0x06, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03})
 			}
 		}

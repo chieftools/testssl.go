@@ -41,8 +41,10 @@ probe  ->  model  ->  derive  ->  report (testssl.sh JSON)
 
 - **probe:** the only part that talks to the network.
   - **Hello probes:** its own TLS record layer, for probes that only need the ServerHello (most of them).
-  - **Full handshakes:** `utls` replays the recorded client hellos and completes handshakes, including
-    TLS 1.3 certificate retrieval.
+  - **TLS 1.3 decryption:** like testssl.sh, the probe decrypts the server's TLS 1.3 handshake with
+    testssl.sh's static key shares, for certificates and the CertificateVerify (`internal/probe/tls13.go`).
+  - **Client simulation handshakes:** `utls` may replay the recorded client hellos where real handshakes
+    are needed.
   - **Legacy:** `zcrypto` for SSLv3, export ciphers and lenient x509 parsing.
   - **Post-quantum:** stdlib `crypto/mlkem` for X25519MLKEM768.
   - **Scheduling:** one scheduler per target, with a connection budget, a minimum delay between connections
@@ -60,7 +62,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 | Area | testssl.sh | testssl.go | How |
 |---|---|---|---|
 | Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
-| Groups and signature algorithms | ~40 | ~15 | the same elimination |
+| Groups and signature algorithms | ~30–100 | ~15–40 | measured in the lab: the same tests as testssl.sh's run_fs with as many connections, minus run_fs's second enumeration of the forward secret ciphers |
 | Certificates, resumption, no-SNI, HTTP | ~25 | ~7 | one handshake per key type, resumption on that handshake, one HTTP request |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
@@ -121,6 +123,10 @@ Each is ported faithfully, with a comment where it lives:
 - testssl.sh decides the cipher order once for TLS 1.3 and once for all protocols below, with two hellos
   each; when the server has a single suite in common with them, both picks are the same, which counts as a
   server order.
+- run_fs enumerates the forward secret ciphers again, although run_server_preference just listed them.
+  Its curve test with TLS 1.3 enabled passes `-no_ssl2`, which `s_client_options` removes for OpenSSL
+  3.5, and an empty cipher list makes s_client fall back to its default list at the default security
+  level.
 - The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
   OBSOLETED list loses 8 ciphers on servers with the 128 cipher limit bug (`SERVER_SIZE_LIMIT_BUG`).
 
@@ -137,8 +143,10 @@ Each is ported faithfully, with a comment where it lives:
    revocation lookups. Client simulation predictor at 97.6%. Next: the probe engine.
 2. **Probe engine** against lab targets (in progress, see docs/lab.md). Protocols (SSLv2 to TLS 1.3), cipher
    suites per protocol with their key exchange, and the cipher order are done, identical to testssl.sh on
-   three lab servers. Next: groups and signature algorithms (`run_fs`), certificates (a full TLS 1.3
-   handshake), resumption and the other server defaults probes, the HTTP request, the vulnerability probes.
+   three lab servers. The rest of `run_fs` is done too (curves, KEMs, RFC 7919 groups, signature
+   algorithms, with TLS 1.3 handshake decryption), identical on five. Next: certificates (the decryption
+   already reads them), resumption and the other server defaults probes, the HTTP request, the
+   vulnerability probes.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

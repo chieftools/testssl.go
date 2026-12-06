@@ -7,9 +7,9 @@ static binary in which the network, not the CPU, is the bottleneck.
 **Status:** groundwork. What exists is the report format, the testssl.sh data files, the server model, ports
 of the rating, the cipher categories, forward secrecy, the server defaults (session handling and
 certificates) and the vulnerability checks, a predictor for the client simulations, and the tooling that
-checks all of it against real testssl.sh reports. The probe engine measures protocols, cipher suites and
-cipher order so far, identical to testssl.sh on the lab servers (see [docs/lab.md](docs/lab.md)); there is
-no `testssl-go` command yet.
+checks all of it against real testssl.sh reports. The probe engine measures protocols, cipher suites,
+cipher order and what run_fs reports (curves, KEMs, groups, signature algorithms), identical to testssl.sh on
+the lab servers (see [docs/lab.md](docs/lab.md)); there is no `testssl-go` command yet.
 
 ## How it works
 
@@ -50,7 +50,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/serverdefaults` | the server defaults section: session handling, client auth, and everything `certificate_info` says about each certificate, chain of trust included |
 | `internal/vulns` | the vulnerabilities section, and which of its checks need a probe |
 | `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, negotiation prediction |
-| `internal/probe` | the network side: testssl.sh's and OpenSSL 3.5.9's ClientHellos, the reply parser, a Dialer with delay and retries, and the scans |
+| `internal/probe` | the network side: testssl.sh's and OpenSSL 3.5.9's ClientHellos, the reply parser, TLS 1.3 decryption with testssl.sh's static keys, a Dialer with delay and retries, and the scans |
 | `internal/testcert` | test tooling: a CA and the certificates it issues |
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report, and upgrade old reports to current texts (`drift.go`) |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |

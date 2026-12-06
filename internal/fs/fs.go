@@ -242,3 +242,20 @@ func sigAlgs(id string, algs []string) report.Finding {
 	}
 	return f(id, "INFO", list)
 }
+
+// State is what run_fs()'s cipher probes find, for the probe engine, which measures the rest of run_fs()
+// (curves, groups, signature algorithms) with the same cipher lists.
+type State struct {
+	// Found are the forward secret ciphers of TLS 1.3 and of the highest protocol up to TLS 1.2, in
+	// cipher-mapping.txt order.
+	Found []*ciphers.Cipher
+	// ECDHE: an ECDHE or TLS 1.3 cipher was found; FFDHE: a DHE cipher. TLS13 and TLS12: a forward secret
+	// cipher with that protocol.
+	ECDHE, FFDHE, TLS13, TLS12 bool
+}
+
+// Probe returns what run_fs()'s cipher probes find on the server.
+func Probe(s *model.Server) State {
+	st := probe(s)
+	return State{Found: st.found, ECDHE: st.ecdhe, FFDHE: st.ffdhe, TLS13: st.tls13, TLS12: st.tls12}
+}

@@ -26,6 +26,8 @@ type Reply struct {
 	// DHBits the size of the prime of a DHE ServerKeyExchange.
 	Group  uint16
 	DHBits int
+	// DHPrime is the prime of a DHE ServerKeyExchange, without leading zeros.
+	DHPrime []byte
 	// Certs are the certificates of the Certificate message (TLS 1.2 and lower), leaf first.
 	Certs [][]byte
 	// Staple is the OCSP response of a CertificateStatus message.
@@ -36,7 +38,15 @@ type Reply struct {
 	Alert int
 	// Retried: the server sent a HelloRetryRequest, and this reply answers the second hello.
 	Retried bool
+	// SigAlg is the signature algorithm of the ServerKeyExchange (TLS 1.2) or the CertificateVerify
+	// (TLS 1.3, decrypted), 0 if none.
+	SigAlg uint16
+	// EncryptedExtensions are the extensions of a decrypted TLS 1.3 EncryptedExtensions message.
+	EncryptedExtensions []uint16
+	// Decrypted: the encrypted part of a TLS 1.3 handshake was read up to the server's Finished.
+	Decrypted bool
 
+	raw        [][]byte // the handshake messages received, header included
 	hrr        bool
 	hrrGroup   uint16
 	hrrCookie  []byte
@@ -118,6 +128,7 @@ func readReply(c net.Conn, r *Reply) error {
 				break
 			}
 			typ, msg := hs[0], hs[4:4+mlen]
+			r.raw = append(r.raw, append([]byte{}, hs[:4+mlen]...))
 			hs = hs[4+mlen:]
 			done, err := r.handshake(typ, msg)
 			if err != nil || done {
@@ -219,26 +230,40 @@ func (r *Reply) serverKeyExchange(m []byte) {
 	if !ok {
 		return
 	}
+	// the signature algorithm follows the parameters, from TLS 1.2 on
+	sigAlg := func(off int) {
+		if r.Version == 0x0303 && len(m) >= off+2 {
+			r.SigAlg = binary.BigEndian.Uint16(m[off:])
+		}
+	}
 	switch {
 	case strings.HasPrefix(c.Kx, "ECDH"):
-		if len(m) >= 3 && m[0] == 3 { // named_curve
+		if len(m) >= 4 && m[0] == 3 { // named_curve
 			r.Group = binary.BigEndian.Uint16(m[1:])
+			sigAlg(4 + int(m[3]))
 		}
 	case strings.HasPrefix(c.Kx, "DH") || c.Kx == "EDH":
-		if len(m) < 2 {
-			return
+		off := 0
+		var fields [3][]byte // p, g, Ys
+		for i := range fields {
+			if len(m) < off+2 {
+				return
+			}
+			n := int(binary.BigEndian.Uint16(m[off:]))
+			if len(m) < off+2+n {
+				return
+			}
+			fields[i] = m[off+2 : off+2+n]
+			off += 2 + n
 		}
-		n := int(binary.BigEndian.Uint16(m))
-		if len(m) < 2+n {
-			return
-		}
-		p := bytes.TrimLeft(m[2:2+n], "\x00")
-		if len(p) > 0 {
+		r.DHPrime = bytes.TrimLeft(fields[0], "\x00")
+		if p := r.DHPrime; len(p) > 0 {
 			bits := 8 * len(p)
 			for mask := byte(0x80); p[0] < mask; mask >>= 1 {
 				bits--
 			}
 			r.DHBits = bits
 		}
+		sigAlg(off)
 	}
 }

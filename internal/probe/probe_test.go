@@ -144,3 +144,38 @@ func TestSSLv2(t *testing.T) {
 }
 
 func ciphersCode(b []byte) string { return ciphers.CodeOf(b) }
+
+// The TLS 1.3 reply of an "all+" hello is decrypted with testssl.sh's static keys, also after a
+// HelloRetryRequest and with hybrid post-quantum groups.
+func TestDecryptTLS13(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		curve tls.CurveID
+		group uint16
+		retry bool
+	}{
+		{"X25519", tls.X25519, 0x1d, false},
+		{"P-256", tls.CurveP256, 0x17, false},
+		{"P-384 after HRR", tls.CurveP384, 0x18, true},
+		{"X25519MLKEM768 after HRR", tls.X25519MLKEM768, 0x11ec, true},
+		{"SecP256r1MLKEM768 after HRR", tls.SecP256r1MLKEM768, 0x11eb, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := goServer(t, &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tc.curve}})
+			h := Hello{Version: VersionTLS13, Ciphers: tls13CipherList, Mode: "all+", SNI: "example.com"}
+			r, err := NewDialer().Hello(context.Background(), addr, h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Group != tc.group || r.Retried != tc.retry {
+				t.Errorf("group %#x retried %v, want %#x %v", r.Group, r.Retried, tc.group, tc.retry)
+			}
+			if !r.Decrypted || r.SigAlg != 0x0403 || len(r.Certs) != 2 {
+				t.Errorf("decrypted %v, sigalg %#x, %d certificates", r.Decrypted, r.SigAlg, len(r.Certs))
+			}
+			if sigAlgName(r.SigAlg) != "ECDSA+SHA256" {
+				t.Errorf("name %q", sigAlgName(r.SigAlg))
+			}
+		})
+	}
+}

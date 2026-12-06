@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 )
@@ -64,6 +65,11 @@ var ErrUnreachable = errors.New("server unreachable")
 // ClientHello is a hello to send: Hello (testssl.sh's own) or OpenSSLHello.
 type ClientHello interface{ Record() []byte }
 
+// decrypter is a hello whose TLS 1.3 reply is decrypted (testssl.sh's "all" modes).
+type decrypter interface{ decrypts() bool }
+
+func (h Hello) decrypts() bool { return h.Version >= VersionTLS13 && strings.Contains(h.Mode, "all") }
+
 // Hello sends h and returns the reply, answering a HelloRetryRequest with the second hello on the same
 // connection. A server that rejects the hello (an alert, or closing the connection) gives a Reply without
 // a ServerHello, not an error.
@@ -109,7 +115,9 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	}
 	r := &Reply{Alert: -1}
 	err = readReply(c, r)
+	transcript := rec[5:]
 	if r.hrr && err == nil {
+		hrr := r.raw[len(r.raw)-1]
 		second, serr := secondHello(rec, r.hrrGroup, r.hrrCookie)
 		if serr != nil {
 			return &Reply{Alert: -1}, nil // testssl.sh gives up as well
@@ -120,6 +128,11 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 			return r, nil
 		}
 		err = readReply(c, r)
+		transcript = append(append(messageHash(r.Cipher, transcript), hrr...), second[5:]...)
+	}
+	if dh, ok := h.(decrypter); ok && dh.decrypts() && err == nil && r.Version >= 0x0304 && len(r.raw) > 0 {
+		// a failure leaves Decrypted false, like testssl.sh's failed parse
+		r.decryptFlight(c, append(append([]byte{}, transcript...), r.raw[0]...))
 	}
 	if err != nil && !r.OK() && r.Alert < 0 {
 		var ne net.Error

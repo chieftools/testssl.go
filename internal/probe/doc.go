@@ -8,3 +8,5 @@
 // A Dialer opens every connection of a scan. It keeps the minimum delay between connections, retries a
 // connection that couldn't be made or timed out, and counts connections.
 package probe
+
+//go:generate go run ../../cmd/genlists

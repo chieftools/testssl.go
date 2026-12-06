@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chieftools/testssl.go/internal/fs"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/probe"
@@ -33,17 +34,30 @@ func main() {
 	if err := sc.Ciphers(context.Background(), s); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("testssl.go: %d connections, %v\n", d.Conns(), time.Since(start).Round(time.Millisecond))
-	got := describe(s)
+	cipherConns := d.Conns()
+	if err := sc.FS(context.Background(), s); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs), %v\n",
+		d.Conns(), cipherConns, d.Conns()-cipherConns, time.Since(start).Round(time.Millisecond))
 	if *rep == "" {
-		fmt.Print(strings.Join(got, "\n"), "\n")
+		fmt.Print(strings.Join(append(describe(s), findings(fs.Findings(s))...), "\n"), "\n")
 		return
 	}
 	r, err := report.ReadFile(*rep)
 	if err != nil {
 		log.Fatal(err)
 	}
-	want := describe(oracle.FromScanResult(&r.Results[0]))
+	sr := &r.Results[0]
+	// compare the sections the report has: protocols and server preferences (-p -P), forward secrecy (-f)
+	var got, want []string
+	if len(sr.Sections["protocols"]) > 0 {
+		got, want = describe(s), describe(oracle.FromScanResult(sr))
+	}
+	if len(sr.Sections["fs"]) > 0 {
+		got = append(got, findings(fs.Findings(s))...)
+		want = append(want, findings(sr.Sections["fs"])...)
+	}
 	diff := 0
 	for i := 0; i < len(got) || i < len(want); i++ {
 		g, w := at(got, i), at(want, i)
@@ -52,12 +66,21 @@ func main() {
 			mark = "≠ "
 			diff++
 		}
-		fmt.Printf("%s%-50s %s\n", mark, g, w)
+		fmt.Printf("%s%-60s %s\n", mark, g, w)
 	}
 	fmt.Printf("%d differences (left testssl.go, right testssl.sh)\n", diff)
 	if diff > 0 {
 		os.Exit(1)
 	}
+}
+
+// findings are report findings as lines: ID, severity, text (shortened).
+func findings(fs []report.Finding) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, fmt.Sprintf("%s %s %s", f.ID, f.Severity, f.Finding))
+	}
+	return out
 }
 
 func at(l []string, i int) string {

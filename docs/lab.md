@@ -66,5 +66,47 @@ uses a fixed random and fixed key shares), `OpenSSLHello` builds what OpenSSL 3.
 `openssl-3.5.9-ciphers.txt` lists the suites that OpenSSL supports. `TestHellosMatchTestssl` compares both
 with hellos captured from testssl.sh (`internal/probe/testdata/hellos.txt`).
 
+## Forward secrecy (run_fs)
+
+`probecheck` also derives the `fs` section (`fs.Findings`) from the measured model and compares it with
+the report when that has one (`testssl.sh -f`). Five servers, from `lab.sh` in the scratch directory:
+the three above, an OpenSSL 3.5 server with
+`-groups sect571r1:brainpoolP384r1:secp256k1:X448:prime256v1:ffdhe4096:brainpoolP256r1tls13`, and one with an
+ECDSA certificate only, two ECDSA suites and TLS 1.3 with ChaCha20 only. All five sections are identical:
+KEMs (curveSM2MLKEM768 included), curves (sect571r1, brainpool for TLS 1.3), RFC 7919 groups, the
+Oakley Group 14 fallback, and the signature algorithms of TLS 1.2 and 1.3.
+
+| Server | testssl.sh `-f` | testssl.go, run_fs part |
+|---|---|---|
+| 1 (defaults) | 72 connections | 37 |
+| 2 (every suite) | 96 | 39 |
+| 3 (RSA, 5 suites) | 31 | 15 |
+| 4 (many groups) | 92 | 35 |
+| 5 (ECDSA, ChaCha20) | 33 | 19 |
+
+The curve, group and signature algorithm tests take exactly as many connections as in testssl.sh (37 of
+its 72 on server 1). The saving: testssl.sh's run_fs enumerates the forward secret ciphers again (32
+connections on server 1), testssl.go takes them from the cipher list it already has.
+
+What run_fs sends, as the log shows:
+
+- **Curves with s_client.** testssl.sh's OpenSSL knows 29 curves, more than the 28 s_client takes, so
+  they are tested in two halves of the curve table; the first half holds only deprecated curves. Each
+  half once with TLS 1.3 enabled (`-no_ssl2`, which `s_client_options` drops because OpenSSL 3.5 doesn't
+  know it: no protocol option at all) and once with `-no_tls1_3`. `@SECLEVEL=0` keeps TLS 1.0 enabled,
+  so these hellos carry the SCSV. An empty cipher list is left out of the command line, so s_client
+  then offers its default list at the default security level (TLS 1.2 and up, no SHA1 signatures).
+- **Curves with testssl.sh's own hello**, with all curves in a `supported_groups` extension of its own,
+  first TLS 1.3, then TLS 1.2. This finds curves the image's OpenSSL lacks (curveSM2).
+- **RFC 7919 groups** the same way; without any, the group of a TLS 1.2 DHE handshake, named after its
+  prime from `etc/common-primes.txt`.
+- **Signature algorithms**: TLS 1.2 with one suite per authentication type, the algorithm read from the
+  ServerKeyExchange; TLS 1.3 with the CertificateVerify, which is encrypted. testssl.sh decrypts the
+  handshake with its static key shares (`TLS13_KEY_SHARES` in `etc/tls_data.txt`); testssl.go does the
+  same (`internal/probe/tls13.go`), for X25519, the NIST curves, ffdhe, ML-KEM and the hybrids, with
+  AES-GCM and ChaCha20-Poly1305. In this "all+" mode testssl.sh offers no certificate compression, as
+  the image's OpenSSL has no zlib.
+
 **When Cert Chief's testssl.sh image gets a different OpenSSL, these have to follow:** capture new hellos with
-the proxy, regenerate the cipher list (the command is in its header), and compare.
+the proxy, regenerate the cipher list (the command is in its header), update `osslSupportedCurves`
+(`internal/probe/fs.go`, from `openssl list -tls1_2 -tls-groups` and `-tls1_3`), and compare.

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ type parsedHello struct {
 	randomAt int // offsets of the fields that are random in s_client's hellos
 	sidAt    int
 	sidLen   int
+	exts     []byte // the extensions, without their length
+	extsAt   int    // offset of the extensions' length in the record
 }
 
 func parseHello(t *testing.T, rec []byte) parsedHello {
@@ -37,6 +40,7 @@ func parseHello(t *testing.T, rec []byte) parsedHello {
 	p += 1 + int(m[p])
 	if p < len(m) {
 		exts := m[p+2:]
+		h.exts, h.extsAt = exts, 9+p
 		if sn := findExtension(exts, 0x0000); sn != nil {
 			h.sni = string(sn[5:])
 		}
@@ -70,21 +74,50 @@ func TestHellosMatchTestssl(t *testing.T) {
 		switch kind {
 		case "socket":
 			// testssl.sh's own hellos have a fixed random and fixed key shares: identical bytes
-			got = Hello{Version: h.version, Ciphers: h.ciphers, Mode: "ephemeralkey", SNI: h.sni}.Record()
+			hello := Hello{Version: h.version, Ciphers: h.ciphers, Mode: "ephemeralkey", SNI: h.sni}
+			if i := strings.LastIndex(name, "+"); i > 0 {
+				mode, ext := name[:i], name[i+1:]
+				var typ uint16
+				fmt.Sscanf(ext, "%04x", &typ)
+				hello.Mode = mode
+				hello.Extra = extension(typ, findExtension(h.exts, typ))
+			}
+			got = hello.Record()
 		case "openssl":
 			suites := h.ciphers
-			if h.version == VersionTLS10 && suites[len(suites)-1] == SCSVRenegotiation {
+			if suites[len(suites)-1] == SCSVRenegotiation {
 				suites = suites[:len(suites)-1]
 			}
-			got = OpenSSLHello{Version: h.version, Ciphers: suites, SNI: h.sni}.Record()
+			hello := OpenSSLHello{Version: h.version, Ciphers: suites, SNI: h.sni}
+			if strings.HasPrefix(name, "range") {
+				hello.Range, hello.Min = true, VersionTLS10
+				hello.DefaultSecLevel = strings.HasSuffix(name, "-default")
+				if strings.HasPrefix(name, "range12") {
+					hello.Version = VersionTLS12
+				}
+				for len(suites) > 0 && suites[0]>>8 == 0x13 {
+					hello.TLS13 = append(hello.TLS13, suites[0])
+					suites = suites[1:]
+				}
+				hello.Ciphers = suites
+				if g := findExtension(h.exts, 0x000a); g != nil {
+					for i := 2; i+1 < len(g); i += 2 {
+						hello.Groups = append(hello.Groups, binary.BigEndian.Uint16(g[i:]))
+					}
+				}
+			}
+			got = hello.Record()
 			if len(got) == len(want) {
 				// s_client's random, session ID and key shares are random
 				mask := func(b []byte) {
 					copy(b[h.randomAt:], make([]byte, 32))
 					copy(b[h.sidAt:], make([]byte, h.sidLen))
-					if i := bytes.Index(b, []byte{0x11, 0xec, 0x04, 0xc0}); i >= 0 {
-						copy(b[i+4:], make([]byte, 1216+4+32))
-						copy(b[i+4+1216:], []byte{0x00, 0x1d, 0x00, 0x20})
+					if ks := findExtension(b[h.extsAt+2:], 0x0033); ks != nil {
+						for i := 2; i+4 <= len(ks); {
+							n := int(binary.BigEndian.Uint16(ks[i+2:]))
+							clear(ks[i+4 : i+4+n])
+							i += 4 + n
+						}
 					}
 				}
 				got, want = append([]byte{}, got...), append([]byte{}, want...)

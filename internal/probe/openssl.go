@@ -45,69 +45,150 @@ var (
 		0x0806, 0x0401, 0x0501, 0x0601, 0x0303, 0x0203, 0x0301, 0x0201, 0x0302, 0x0202, 0x0402, 0x0502, 0x0602}
 	osslSigAlgsTLS13 = []uint16{0x0905, 0x0906, 0x0904, 0x0403, 0x0503, 0x0603, 0x0807, 0x0808, 0x081a, 0x081b,
 		0x081c, 0x0809, 0x080a, 0x080b, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601}
+	// without a protocol option (-no_tls1_3 included): both lists; at the default security level without SHA1
+	osslSigAlgsRange = append(append([]uint16{}, osslSigAlgsTLS13...),
+		0x0303, 0x0203, 0x0301, 0x0201, 0x0302, 0x0202, 0x0402, 0x0502, 0x0602)
+	osslSigAlgsRangeDefault = append(append([]uint16{}, osslSigAlgsTLS13...),
+		0x0303, 0x0301, 0x0302, 0x0402, 0x0502, 0x0602)
 	osslGroupsTLS12 = []uint16{0x1d, 0x17, 0x1e, 0x18, 0x19}
 	osslGroupsTLS13 = []uint16{0x11ec, 0x1d, 0x17, 0x1e, 0x18, 0x19, 0x100, 0x101}
+
+	// OpenSSLDefaultCiphers are the TLS 1.2 suites s_client offers without -cipher (DEFAULT at the default
+	// security level, without PSK and SRP).
+	OpenSSLDefaultCiphers = []uint16{0xc02c, 0xc030, 0x009f, 0xcca9, 0xcca8, 0xccaa, 0xc02b, 0xc02f, 0x009e,
+		0xc024, 0xc028, 0x006b, 0xc023, 0xc027, 0x0067, 0xc00a, 0xc014, 0x0039, 0xc009, 0xc013, 0x0033, 0x009d,
+		0x009c, 0x003d, 0x003c, 0x0035, 0x002f}
+	// OpenSSLDefaultTLS13 are the TLS 1.3 suites s_client offers without -ciphersuites.
+	OpenSSLDefaultTLS13 = []uint16{0x1302, 0x1303, 0x1301}
 )
 
-// OpenSSLHello is the ClientHello of `openssl s_client -tls1|-tls1_1|-tls1_2|-tls1_3 -cipher|-ciphersuites
-// <Ciphers> -servername <SNI>` of OpenSSL 3.5.9, as testssl.sh runs it (@SECLEVEL=0, -no_comp).
+// tls13OnlyGroup: a group OpenSSL offers only when TLS 1.3 can be negotiated (ffdhe, brainpool for TLS 1.3,
+// ML-KEM and the hybrids).
+func tls13OnlyGroup(g uint16) bool {
+	return g >= 0x1f && g <= 0x21 || g >= 0x100 && g <= 0x104 || g >= 0x200 && g <= 0x202 ||
+		g >= 0x11e9 && g <= 0x11ef || g == 0x6399
+}
+
+// tls12OnlyGroup: a curve OpenSSL doesn't use with TLS 1.3.
+func tls12OnlyGroup(g uint16) bool { return g >= 0x01 && g <= 0x16 || g >= 0x1a && g <= 0x1c }
+
+// OpenSSLHello is the ClientHello of OpenSSL 3.5.9's `openssl s_client`, as testssl.sh runs it (-no_comp,
+// -servername, @SECLEVEL=0 before any cipher list). Either one protocol (-tls1, -tls1_1, -tls1_2, -tls1_3:
+// Min 0) or, without such an option, a range of protocols (Range; -no_tls1_3 lowers Version).
 type OpenSSLHello struct {
-	// Version is VersionTLS10 to VersionTLS13: the only protocol enabled.
+	// Version is the highest protocol enabled, VersionTLS10 to VersionTLS13.
 	Version byte
-	// Ciphers in the order given to -cipher (or -ciphersuites), without SCSV.
+	// Min is the lowest protocol of a range; 0 means Version only.
+	Min byte
+	// Range: no protocol option, so the signature algorithms of both TLS 1.2 and 1.3.
+	Range bool
+	// DefaultSecLevel: no -cipher, so no @SECLEVEL=0: TLS 1.0 and 1.1 and SHA1 signatures are disabled.
+	DefaultSecLevel bool
+	// Ciphers in the order given to -cipher (for -tls1_3: to -ciphersuites), without SCSV.
 	Ciphers []uint16
-	SNI     string
+	// TLS13 are the suites of -ciphersuites of a range that includes TLS 1.3.
+	TLS13 []uint16
+	// Groups are the -curves list, nil for OpenSSL's defaults.
+	Groups []uint16
+	SNI    string
 }
 
 // Record returns the hello in a handshake record.
 func (h OpenSSLHello) Record() []byte {
-	v := h.Version
-	suites := append([]uint16{}, h.Ciphers...)
-	ecc := v == VersionTLS13
-	for _, c := range h.Ciphers {
+	max, min := h.Version, h.Min
+	if min == 0 || min > max {
+		min = max
+	}
+	if h.DefaultSecLevel && min < VersionTLS12 {
+		min = VersionTLS12
+	}
+	var suites []uint16
+	if max == VersionTLS13 && min < VersionTLS13 {
+		suites = append(suites, h.TLS13...)
+	}
+	suites = append(suites, h.Ciphers...)
+	ecc := max == VersionTLS13
+	for _, c := range suites {
 		if isECC(c) {
 			ecc = true
 		}
 	}
-	// TLS 1.0 enabled: the SCSV; TLS 1.1 or 1.2: an empty renegotiation_info; TLS 1.3 only: neither
-	if v == VersionTLS10 {
+	// TLS 1.0 enabled: the SCSV; otherwise below TLS 1.3 an empty renegotiation_info
+	scsv := min == VersionTLS10
+	if scsv {
 		suites = append(suites, SCSVRenegotiation)
 	}
+
+	// the groups usable with the protocols enabled, and the first that gets a key share
+	groups := h.Groups
+	shares := []uint16{0x11ec, 0x1d}
+	if groups == nil {
+		groups = osslGroupsTLS13
+		if max < VersionTLS13 {
+			groups = osslGroupsTLS12
+		}
+	} else {
+		var usable []uint16
+		for _, g := range groups {
+			if max < VersionTLS13 && tls13OnlyGroup(g) || min == VersionTLS13 && tls12OnlyGroup(g) {
+				continue
+			}
+			usable = append(usable, g)
+		}
+		groups = usable
+		shares = nil
+		for _, g := range groups {
+			if !tls12OnlyGroup(g) {
+				shares = []uint16{g}
+				break
+			}
+		}
+	}
+
 	var exts []byte
-	if v == VersionTLS11 || v == VersionTLS12 {
+	if !scsv && min < VersionTLS13 {
 		exts = append(exts, extension(0xff01, []byte{0})...)
 	}
 	if h.SNI != "" {
 		name := []byte(h.SNI)
 		exts = append(exts, extension(0x0000, append(append(u16(len(name)+3), 0, byte(len(name)>>8), byte(len(name))), name...))...)
 	}
-	if ecc {
+	if ecc && len(groups) > 0 {
 		exts = append(exts, extension(0x000b, []byte{0x03, 0x00, 0x01, 0x02})...)
-		if v == VersionTLS13 {
-			exts = append(exts, extension(0x000a, list16(osslGroupsTLS13))...)
-		} else {
-			exts = append(exts, extension(0x000a, list16(osslGroupsTLS12))...)
-		}
+		exts = append(exts, extension(0x000a, list16(groups))...)
 	}
 	exts = append(exts, extension(0x0023, nil)...) // session_ticket
 	exts = append(exts, extension(0x0016, nil)...) // encrypt_then_mac
 	exts = append(exts, extension(0x0017, nil)...) // extended_master_secret
-	switch v {
-	case VersionTLS12:
-		exts = append(exts, extension(0x000d, list16(osslSigAlgsTLS12))...)
-	case VersionTLS13:
+	switch {
+	case h.Range && h.DefaultSecLevel:
+		exts = append(exts, extension(0x000d, list16(osslSigAlgsRangeDefault))...)
+	case h.Range:
+		exts = append(exts, extension(0x000d, list16(osslSigAlgsRange))...)
+	case max == VersionTLS13:
 		exts = append(exts, extension(0x000d, list16(osslSigAlgsTLS13))...)
-		exts = append(exts, extension(0x002b, []byte{0x02, 0x03, 0x04})...)
+	case max == VersionTLS12:
+		exts = append(exts, extension(0x000d, list16(osslSigAlgsTLS12))...)
+	}
+	if max == VersionTLS13 {
+		var versions []byte
+		for v := max; ; v-- {
+			versions = append(versions, 0x03, v)
+			if v == min {
+				break
+			}
+		}
+		exts = append(exts, extension(0x002b, append([]byte{byte(len(versions))}, versions...))...)
 		exts = append(exts, extension(0x002d, []byte{0x01, 0x01})...)
-		exts = append(exts, extension(0x0033, keyShares([]uint16{0x11ec, 0x1d}, nil))...)
+		exts = append(exts, extension(0x0033, keyShares(shares, nil))...)
 	}
 
-	legacy := v
+	legacy := max
 	if legacy > VersionTLS12 {
 		legacy = VersionTLS12
 	}
 	body := append([]byte{0x03, legacy}, helloRandom...)
-	if v == VersionTLS13 {
+	if max == VersionTLS13 {
 		body = append(append(body, byte(len(helloSessionID))), helloSessionID...)
 	} else {
 		body = append(body, 0)
