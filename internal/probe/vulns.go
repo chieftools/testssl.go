@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +34,8 @@ func (sc *Scan) Vulns(ctx context.Context, s *model.Server, o HTTPOptions) error
 		s.Probes = map[string]model.Verdict{}
 	}
 	var unsupported []string
-	for _, id := range vulns.Needs(s) {
+	needs := vulns.Needs(s)
+	for _, id := range needs {
 		var v model.Verdict
 		var err error
 		switch id {
@@ -49,6 +51,24 @@ func (sc *Scan) Vulns(ctx context.Context, s *model.Server, o HTTPOptions) error
 			v, err = sc.breach(ctx, o)
 		case "fallback_SCSV":
 			v, err = sc.fallback(ctx, s)
+		case "winshock":
+			v, err = sc.winshock(ctx, o)
+		case "ROBOT":
+			v, err = sc.robot(ctx, s)
+		case "ticketbleed":
+			v, err = sc.ticketbleed(ctx, s)
+		case "secure_renego":
+			var client model.Verdict
+			withClient := slices.Contains(needs, "secure_client_renego")
+			v, client, err = sc.renego(ctx, s, withClient)
+			if err == nil && withClient {
+				s.Probes["secure_client_renego"] = client
+			}
+		case "secure_client_renego":
+			if _, ok := s.Probes[id]; ok {
+				continue // made by secure_renego's connection
+			}
+			err = ErrProbeUnsupported
 		case "LOGJAM-common_primes":
 			err = sc.logjamKey(ctx, s)
 			if err == nil {

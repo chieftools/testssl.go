@@ -569,7 +569,7 @@ func winshockDecided(s *model.Server, t13 bool) (report.Finding, bool) {
 		return winshock.finding("OK", "not vulnerable - no HTTP or RDP"), true
 	}
 	if s.Service != "HTTP" {
-		return winshock.bare("CRITICAL", "probably vulnerable (NOT OK) - check patches locally to confirm"), true
+		return winshock.bare("CRITICAL", "probably vulnerable (NOT OK)  - check patches locally to confirm"), true
 	}
 	return report.Finding{}, false
 }
@@ -585,7 +585,8 @@ func winshockFindings(s *model.Server, t13 bool) []report.Finding {
 	if f, ok := winshockDecided(s, t13); ok {
 		return []report.Finding{f}
 	}
-	const patches = " - check patches locally to confirm"
+	// "... (NOT OK) $check_patches", which begins with a space: two of them
+	const patches = "  - check patches locally to confirm"
 	switch {
 	case !s.HTTPHeaders:
 		return []report.Finding{winshock.finding("WARN", "check failed, connect problem")}
@@ -595,6 +596,9 @@ func winshockFindings(s *model.Server, t13 bool) []report.Finding {
 		return []report.Finding{winshock.bare("CRITICAL", "likely vulnerable (NOT OK)"+patches)}
 	case strings.Contains(s.HTTPServer, "Microsoft-HTTPAPI/2.0"):
 		if v, ok := s.Probes[winshock.id]; ok {
+			if v.Severity == "OK" { // only "not vulnerable" carries the CVE and CWE
+				return []report.Finding{winshock.finding(v.Severity, v.Finding)}
+			}
 			return []report.Finding{winshock.bare(v.Severity, v.Finding)}
 		}
 		return nil

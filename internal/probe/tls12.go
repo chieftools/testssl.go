@@ -178,9 +178,51 @@ func (sc *Scan) handshake12(ctx context.Context, o handshake12Opts) (*hs12, erro
 func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	out := h.out
 	out.version, out.sessionID = r.Version, r.SessionID
+	f, ok := answer12(r, ch)
+	if !ok {
+		return
+	}
+	msg := record(0x16, f.flight)
+	msg = append(msg, 0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
+	msg = append(msg, f.w.seal(0x16, f.fin)...)
+	if _, err := c.Write(msg); err != nil {
+		return
+	}
+	if h.Request != nil {
+		c.SetReadDeadline(r.started.Add(httpWait))
+	}
+	readFinish12(c, out, nil)
+	if h.Request == nil && out.completed {
+		// s_client's SSL_shutdown at the end of its stdin: without the close_notify a server can take the
+		// connection as failed and drop the session from its cache (s_server -www does)
+		c.Write(f.w.seal(0x15, []byte{1, 0}))
+		return
+	}
+	if h.Request == nil || !out.completed {
+		return
+	}
+	if _, err := c.Write(f.w.seal(0x17, h.Request)); err != nil {
+		return
+	}
+	r.App = readApp(c, r.started.Add(httpWait), f.rd.open, nil)
+}
+
+// flight12 is the client's answer to the server flight of a TLS 1.2 handshake, and the record protection
+// that follows its ChangeCipherSpec.
+type flight12 struct {
+	flight []byte // an empty Certificate when the server asked for one, and the ClientKeyExchange
+	fin    []byte // the Finished
+	vd     []byte // its verify_data, which a renegotiation repeats (RFC 5746)
+	w      *writer12
+	rd     *writer12 // the server's direction, past its Finished
+}
+
+// answer12 computes the answer to the server flight r of the handshake that the ClientHello message ch
+// began; ok is false when it can't be completed (a suite or key exchange that isn't implemented).
+func answer12(r *Reply, ch []byte) (*flight12, bool) {
 	st, ok := suites12[r.Cipher]
 	if !ok || r.Version != 0x0303 || !r.HelloDone {
-		return
+		return nil, false
 	}
 	transcript := append([]byte{}, ch...)
 	var ske []byte
@@ -192,7 +234,7 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	}
 	pms, cke := keyExchange12(st.kx, ske, r.Certs)
 	if pms == nil {
-		return
+		return nil, false
 	}
 	var flight []byte
 	if r.CertRequest {
@@ -214,39 +256,13 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 		master = prf12(st.prf, pms, "master secret", append(append([]byte{}, clientRandom...), r.Random...), 48)
 	}
 	w := newWriter12(st, master, clientRandom, r.Random, r.Extension, false)
-	if w == nil {
-		return
-	}
-	vd := prf12(st.prf, master, "client finished", sum(transcript), 12)
-	fin := append([]byte{20, 0, 0, 12}, vd...)
-	msg := record(0x16, flight)
-	msg = append(msg, 0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
-	msg = append(msg, w.seal(0x16, fin)...)
-	if _, err := c.Write(msg); err != nil {
-		return
-	}
-	if h.Request != nil {
-		c.SetReadDeadline(r.started.Add(httpWait))
-	}
-	readFinish12(c, out)
-	if h.Request == nil && out.completed {
-		// s_client's SSL_shutdown at the end of its stdin: without the close_notify a server can take the
-		// connection as failed and drop the session from its cache (s_server -www does)
-		c.Write(w.seal(0x15, []byte{1, 0}))
-		return
-	}
-	if h.Request == nil || !out.completed {
-		return
-	}
 	rd := newWriter12(st, master, clientRandom, r.Random, r.Extension, true)
-	if rd == nil {
-		return
+	if w == nil || rd == nil {
+		return nil, false
 	}
-	rd.seq = 1 // the server's Finished was record 0
-	if _, err := c.Write(w.seal(0x17, h.Request)); err != nil {
-		return
-	}
-	r.App = readApp(c, r.started.Add(httpWait), rd.open, nil)
+	rd.seq = 1 // the server's Finished is record 0
+	vd := prf12(st.prf, master, "client finished", sum(transcript), 12)
+	return &flight12{flight: flight, fin: append([]byte{20, 0, 0, 12}, vd...), vd: vd, w: w, rd: rd}, true
 }
 
 func record(typ byte, body []byte) []byte {
@@ -485,8 +501,9 @@ func (w *writer12) open(hdr, body []byte) (byte, []byte, error) {
 }
 
 // readFinish12 reads the server's answer to the client's Finished: a NewSessionTicket, its
-// ChangeCipherSpec and Finished, or an alert.
-func readFinish12(c net.Conn, out *hs12) {
+// ChangeCipherSpec and Finished, or an alert. open removes the protection of the records before the
+// ChangeCipherSpec (a renegotiation); nil when there is none.
+func readFinish12(c net.Conn, out *hs12, open func(hdr, body []byte) (byte, []byte, error)) {
 	hdr := make([]byte, 5)
 	var hs []byte
 	ccs := false
@@ -502,7 +519,14 @@ func readFinish12(c net.Conn, out *hs12) {
 		if _, err := io.ReadFull(c, body); err != nil {
 			return
 		}
-		switch hdr[0] {
+		typ := hdr[0]
+		if open != nil && !ccs {
+			var err error
+			if typ, body, err = open(hdr, body); err != nil {
+				return
+			}
+		}
+		switch typ {
 		case 0x14:
 			ccs = true
 		case 0x16:

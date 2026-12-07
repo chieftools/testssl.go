@@ -64,7 +64,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 | Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
 | Groups and signature algorithms | ~30–100 | ~15–40 | measured in the lab: the same tests as testssl.sh's run_fs with as many connections, minus run_fs's second enumeration of the forward secret ciphers |
 | Certificates, resumption, no-SNI, HTTP | ~25 | ~9–26 | measured in the lab: certificates take the same handshakes as testssl.sh (7–14), minus its SSLv3 retries; the other server defaults (extensions, ticket, resumption, early data, compression, client auth, TLS time) 1–8 more, as most facts come from handshakes made anyway. The HTTP request takes 1 connection where testssl.sh takes 3 (service detection, then run_http_header's background and foreground request) and a 4th for HPKP's chain |
-| Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
+| Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Both renegotiation checks share one connection, where testssl.sh makes two |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
 | **Total** | **~235** | **~45–75** | |
 
@@ -171,6 +171,26 @@ Each is ported faithfully, with a comment where it lives:
   - The reverse proxy banners are joined without a separator, and `^X-OWA-Version^` can never match.
   - HPKP compares pins without their base64 padding, and names the last intermediate's issuer as the CA.
 
+- run_renego, client-initiated renegotiation:
+  - Without HTTP, two `RENEGOTIATING` lines mean "VULNERABLE", even when the server closed on the second.
+  - A first handshake that fails is "not vulnerable, mitigated" (disconnect after 0/10) for HTTP.
+  - The verdict comes from a shell loop racing s_client; a loaded machine gets timeouts and wrong counts.
+    testssl.go follows the unloaded outcome (docs/lab.md).
+
+- run_ticketbleed: the fixed hello is malformed for any ticket but one of 194 bytes, and printf drops it
+  for tickets of 8 mod 16 bytes or, with 1.0.2, ending in a space or NUL (docs/lab.md). The "test failed"
+  finding quotes testssl.sh's `$LINENO` (`ticketbleedLine`, checked against upstream/testssl.sh). An alert
+  after a ServerHello gives two findings, of which testssl.go keeps "not vulnerable".
+
+- run_robot compares the answers as lowercase hex cut at the first letter (`${resp%%[!0-9A-F]*}`), so
+  alerts 0x2a and 0x2f look the same. With the default `ROBOT_TIMEOUT=1` its timeout adjustment (elapsed
+  time below -1 s) and its rerun with 8 seconds can't happen. Tests 1 to 3 answering alike makes a strong
+  oracle "weakly vulnerable".
+
+- run_winshock's look past http.sys greps the body curl saved from port 80 for `^Server:`, not the headers,
+  so it all but always says "not vulnerable". Its CRITICAL findings have two spaces before "- check
+  patches" and no CVE or CWE.
+
 ## Milestones
 
 1. **Derive layer, offline (in progress).** Rating done (99.87% of the corpus). Vulnerabilities done (99.58%,
@@ -193,8 +213,8 @@ Each is ported faithfully, with a comment where it lives:
    and TLS 1.2, in one connection), identical on 52 crafted answers. All of it for both OpenSSL builds
    testssl.sh runs with (production's 1.0.2-bad and 3.5.9, `internal/ossl`), identical on the eighteen labs
    with each. Next: the vulnerability probes (done: heartbleed, CCS, CRIME, BREACH, fallback, opossum,
-   LOGJAM's own handshake; to do: secure renegotiation, client-initiated renegotiation, ticketbleed, ROBOT,
-   winshock).
+   LOGJAM's own handshake, both renegotiation checks in one connection, ticketbleed, ROBOT, winshock's
+   request to port 80).
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

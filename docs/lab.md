@@ -294,3 +294,117 @@ All 52 cases are identical on TLS 1.3, and the 5 run on TLS 1.2 (CBC with HMAC-S
 Not done yet: the request on servers with only TLS 1.0 or 1.1, or with a TLS 1.2 suite outside the ones
 `internal/probe/tls12.go` implements (`probe.ErrHTTPUnsupported`). testssl.go also assumes that testssl.sh's
 repeat of the request gets the same answer; on a server that answers differently each time, they can differ.
+
+## Vulnerability probes (run_vulnerabilities)
+
+`vulns.Needs` says which checks of a server need a connection; `Scan.Vulns` makes them
+(`internal/probe/vulns.go`, `renego.go`) and the vulns package turns the verdicts into findings. Four lab
+servers cover the full scans: V1 and V3 are `rawhttps` (TLS 1.3, and TLS 1.2 only), V4 OpenSSL 3.5's
+s_server with TLS 1.0 to 1.3 and all suites at security level 0, V5 OpenSSL 3.2's with TLS 1.0 to 1.2 and
+three suites, RSA key transport among them. `probecheck` compares every section; with 1.0.2 the only
+difference is `HTTP_headerTime` of the Go servers, the live Date header.
+
+### Renegotiation (run_renego)
+
+testssl.sh makes two s_client connections with the same hello: one for "Secure Renegotiation IS (NOT)
+supported", the renegotiation_info of the ServerHello, and one into which a shell loop feeds an `R` line
+every 0.25 seconds, attempts + 1 times (10 attempts for HTTP, 1 otherwise), each a renegotiation. Its exit
+code, a `closed` line, a watchdog of attempts × 3 + 3 seconds and the number of `RENEGOTIATING` lines make
+the verdict. testssl.go makes one connection for both: its ServerHello gives secure_renego, and it
+renegotiates on it as s_client does (a new ClientHello with the previous verify_data, a full handshake
+inside the protected connection), with the same pause and the same deadline.
+
+The lab is `renlab.sh` in the scratch directory: OpenSSL 3.5's s_server with `-client_renegotiation`, as
+HTTP (`-www`) and not (`-rev`), node.js (three renegotiations, then a failure), and `renegproxy` in front of
+them, which closes, resets or stops answering after a number of renegotiations. Without
+`-client_renegotiation` OpenSSL 3 refuses with a no_renegotiation warning, crypto/tls with a fatal
+unexpected_message.
+
+| Server | testssl.sh -R and testssl.go |
+|---|---|
+| allows renegotiation, HTTP / not HTTP | HIGH "VULNERABLE, DoS threat" / MEDIUM "VULNERABLE, potential DoS threat" |
+| refuses (alert, close, reset) at the first | "not vulnerable" |
+| node.js, or a close at the third | "not vulnerable, mitigated" (disconnect after 4/10, 3/10) |
+| stops answering, HTTP / not HTTP | "not vulnerable, mitigated" after 33 s / "likely not vulnerable (timed out)" after 6 s |
+| not HTTP, closes at the second | MEDIUM "VULNERABLE, potential DoS threat" (two `RENEGOTIATING` lines count as success) |
+
+All twelve servers give the same verdicts with both builds. testssl.sh's own result races its loop against
+s_client: with 24 emulated amd64 containers at once, or even two, the same servers came out as "mitigated
+(0 successful reneg within 10 in 33s(timeout))" or as vulnerable where they weren't. The table is what an
+unloaded run gives, which production's history agrees with (no target changed this finding between
+scans); testssl.go gives it every time. The servers that refuse take one renegotiation, those that allow it
+eleven; OpenSSL's s_server answers each after its first late, because its `-www` loop sleeps a second when a
+read would block.
+
+### Ticketbleed (run_ticketbleed)
+
+testssl.sh gets a session ticket with `s_client -tls1_2`, then sends a fixed ClientHello with that ticket
+and a 6-byte session ID, up to three times; an F5 that answers with a 32-byte session ID padded with
+changing memory is vulnerable. The ticket travels as text: s_client's hex dump, a sed pipeline, and printf.
+testssl.go renders the dump as OpenSSL does and applies the same text steps (`ticketDump`,
+`ticketbleedHello`), so it sends the same bytes, quirks included:
+
+- The extensions length is fixed at 0x015b, right only for a 194-byte ticket; with any other ticket the
+  hello is malformed, and a server rejects it with an alert ("not vulnerable").
+- A ticket of 256 bytes or more gets a three-digit length (`dec02hex`), one byte too many.
+- OpenSSL puts a `-` after the eighth byte of a dump line, also when it is the last byte (a ticket length
+  of 8 mod 16), and 1.0.2 replaces trailing spaces and NULs with `<SPACES/NULS>`. Both leave a `\x`
+  without hex digits, where coreutils' printf (the image's, which `choose_printf` picks) stops writing; the
+  server waits for the rest of the record and testssl.sh reads nothing for 5 seconds ("not vulnerable").
+  testssl.go knows that outcome without sending.
+
+The lab is `tlab.sh` in the scratch directory: `ticketsrv`, a crypto/tls server whose tickets are fixed
+bytes (`WrapSession`) of 160, 194, 200 and 300 bytes or ending in a NUL, and two that answer the hello like
+a vulnerable F5 (fresh padding each time) or by echoing the session ID. All verdicts are the same as
+testssl.sh's with both builds, and the hellos byte for byte (`testdata/ticketbleed-hellos.txt`). crypto/tls
+answers the one well-formed hello (194 bytes) without a session ID, which testssl.sh reports as
+`DEBUG test failed, non reproducible results`. testssl.go makes 1 to 4 connections, as testssl.sh does, or 1
+when printf would break off.
+
+### ROBOT (run_robot)
+
+Each test is a handshake with testssl.sh's own hello of RSA key transport suites, then a ClientKeyExchange
+whose premaster secret is encrypted with the RSA key of that handshake's certificate (`parse_tls_serverhello`
+writes it to `$HOSTCERT`), padded correctly (test 0) or wrongly (tests 1 to 4). Iteration 0 sends a
+ChangeCipherSpec and a fixed Finished after it, iteration 1, when 0 found no difference, only the
+ClientKeyExchange; each answer is one read within `ROBOT_TIMEOUT`, 1 second. A server without an oracle
+answers iteration 0 with the same alert five times and iteration 1 with nothing, so testssl.sh makes ten
+connections and waits five seconds; testssl.go makes the same ones. Which suites it offers (the AES ones or
+all) follows from the model, where testssl.sh spends a handshake or two finding out.
+
+The lab is `rlab.sh` in the scratch directory: `robotsrv` sends a real ServerHello, the lab's RSA certificate
+and ServerHelloDone, decrypts the ClientKeyExchange and answers as an oracle or not. Both builds:
+
+| Server | testssl.sh --robot and testssl.go | Connections |
+|---|---|---|
+| no oracle | "not vulnerable" | 10 |
+| handshake_failure at once for bad padding | "VULNERABLE, but the attack would take too long" (tests 1 to 3 answer alike) | 4 |
+| only a wrong version answered differently | "VULNERABLE, but the attack would take too long" | 5 |
+| bad padding closes the connection | "VULNERABLE, but the attack would take too long" | 4 |
+| bad padding gets no answer | "VULNERABLE" | 2 |
+
+The server decrypted the same five paddings, in the same order, from testssl.sh and from testssl.go. V4 and
+V5, OpenSSL's s_servers with RSA key transport, are "not vulnerable" in both.
+
+### Winshock (run_winshock)
+
+Only a `Server: Microsoft-HTTPAPI/2.0` banner on a server the cipher and curve checks didn't decide needs a
+connection: testssl.sh then runs `http_get $NODE`, `curl -s -A "$UA_STD" -o file`, so plain HTTP to port 80
+of the host name, and greps the saved file for a `Server:` line. curl saves the body only, without
+following a redirect, so the Server header of port 80 doesn't count and almost every server is "not
+vulnerable"; testssl.go makes the same request with the same headers (User-Agent, `Accept: */*`, no
+Accept-Encoding).
+
+The lab is `wssrv` on its own Docker network `wslab` (`wsrun.sh` runs testssl.sh there, port 80 of the Mac
+being taken): TLS 1.2 only, AES-CBC with P-256 and P-384, the http.sys banner, and on port 80 a page with
+a line in its body. The four servers' full reports are identical in both builds, testssl.sh to testssl.go:
+
+| Line in the page on port 80 | Finding |
+|---|---|
+| `Server: Microsoft-IIS/8.5` | CRITICAL "probably vulnerable (NOT OK)  - check patches locally to confirm" |
+| `server:   Microsoft-IIS/8.0 beta` | CRITICAL "likely vulnerable (NOT OK)  - check patches locally to confirm" |
+| `Hello` | OK "not vulnerable" |
+| (nothing listens on port 80) | OK "not vulnerable" |
+
+The two spaces come from `$check_patches`, which begins with one; only the OK findings carry the CVE and
+CWE.
