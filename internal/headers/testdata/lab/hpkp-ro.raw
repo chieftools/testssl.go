@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Public-Key-Pins-Report-Only: pin-sha256="KhlQ9Qvw7TV6vTU6NbqQKHoXNCFfpem+9Vh/Wo5A6EA="; pin-sha256="bm90IGEgcmVhbA=="; max-age=2592000; preload
+
+<html><body>hi</body></html>

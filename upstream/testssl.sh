@@ -153,7 +153,6 @@ declare -a SKIP_TESTS=()                          # This array hold the checks t
 declare -x OPENSSL
 OPENSSL_TIMEOUT=${OPENSSL_TIMEOUT:-""}  # Default connect timeout (in s) with openssl before we call the server side unreachable
 SOCKET_TIMEOUT=${SOCKET_TIMEOUT:-""}    # Same as above for TCP sockets. It comes at a price, see doc.
-CONNECT_DELAY=${CONNECT_DELAY:-""}      # Minimum time (in s, fractions allowed) between two connections to the target, see #2092
 PHONE_OUT=${PHONE_OUT:-false}           # Whether testssl can retrieve CRLs and OCSP
 FAST_SOCKET=${FAST_SOCKET:-false}       # EXPERIMENTAL feature to accelerate sockets -- DO NOT USE it for production
 COLOR=${COLOR:-2}                       # 3: Extra color (ciphers, curves), 2: Full color, 1: B/W only 0: No ESC at all
@@ -440,7 +439,6 @@ END_TIME=0                              # .. ended
 SCAN_TIME=0                             # diff of both: total scan time
 LAST_TIME=0                             # only used for performance measurements (MEASURE_TIME=true)
 SERVER_COUNTER=0                        # Counter for multiple servers
-CONNECT_DELAY_US=0                      # $CONNECT_DELAY in microseconds, set in parse_cmd_line()
 OPEN_MSG=""                             # Null the poor man's implementation of a message stack
 
 TLS_LOW_BYTE=""                         # For "secret" development stuff, see -q below
@@ -2014,16 +2012,13 @@ http_head_printf() {
      # $node works here good as it connects via IPv6 first, then IPv4.
      # This is a subshell, so fd 8 is not inherited.
      # Again: This could be dangerous if there would be no validation for hostname and port before.
-     throttle_connect
      bash -c "exec 8<>/dev/tcp/$node/80" 2>/dev/null &
      wait_kill $! $((HEADER_MAXSLEEP * 10))
      if [[ $? -ne 3 ]]; then
           # process with pid !$ wasn't killed but was that a reject? So we try again
           # to make sure there wasn't a TCP reset
-          throttle_connect
           bash -c "exec 8<>/dev/tcp/$node/80" 2>/dev/null
           if [[ $? -eq 0 ]]; then
-               throttle_connect
                exec 33<>/dev/tcp/"$node"/80
                safe_echo "HEAD ${path} HTTP/1.1\r\nUser-Agent: ${useragent}\r\nHost: ${node}\r\nAccept: */*\r\n${extra_header}\r\n\r\n" >&33 2>$errfile
                ret=0
@@ -2610,8 +2605,6 @@ s_client_options() {
           [[ "$1" =~ secp192r1 ]] && options="${options//secp192r1/prime192v1}"
           [[ "$1" =~ secp256r1 ]] && options="${options//secp256r1/prime256v1}"
      fi
-     # Every s_client call with -connect opens a connection to the target. As late as possible, see --connect-delay
-     [[ "$options " == *" -connect "* ]] && throttle_connect
      tm_out "$options"
 
 }
@@ -2649,7 +2642,6 @@ service_detection() {
                fi
           else
                # SNI is not standardized for !HTTPS but fortunately for other protocols s_client doesn't seem to care
-               throttle_connect wait
                tm_out "$GET_REQ11" | $OPENSSL s_client $(s_client_options "$1 -quiet $BUGS -connect $NODEIP:$PORT $PROXY $SNI") >$TMPFILE 2>$ERRFILE &
                wait_kill $! $((HEADER_MAXSLEEP * 10))
                was_killed=$?
@@ -2771,7 +2763,6 @@ run_http_header() {
      pr_bold " HTTP Status Code           "
      [[ -z "$1" ]] && url="/" || url="$1"
 
-     throttle_connect wait
      tm_out "$GET_REQ11" | $OPENSSL s_client $(s_client_options "$OPTIMAL_PROTO $BUGS -quiet -ign_eof -connect $NODEIP:$PORT $PROXY $SNI") >$HEADERFILE 2>$ERRFILE &
      wait_kill $! $((HEADER_MAXSLEEP * 10))
      if [[ $? -eq 0 ]]; then
@@ -4250,7 +4241,6 @@ run_cipher_match(){
                     fi
                done
                if [[ -n "$ciphers_to_test" ]]; then
-                    throttle_connect
                     $OPENSSL s_client -cipher "${ciphers_to_test:1}" $STARTTLS $BUGS -connect $NODEIP:$PORT $PROXY -ssl2 >$TMPFILE 2>$ERRFILE </dev/null
                     sclient_connect_successful $? "$TMPFILE"
                     if [[ $? -eq 0 ]]; then
@@ -4507,7 +4497,6 @@ run_allciphers() {
                done
           fi
      elif "$HAS_SSL2"; then
-          throttle_connect
           $OPENSSL s_client $STARTTLS $BUGS -connect $NODEIP:$PORT $PROXY -ssl2 >$TMPFILE 2>$ERRFILE </dev/null
           sclient_connect_successful $? "$TMPFILE"
           if [[ $? -eq 0 ]]; then
@@ -4829,7 +4818,6 @@ ciphers_by_strength() {
                     "$wide" && outln "\n - "
                fi
           else
-               throttle_connect
                $OPENSSL s_client $STARTTLS $BUGS -connect $NODEIP:$PORT $PROXY -ssl2 >$TMPFILE 2>$ERRFILE </dev/null
                sclient_connect_successful $? "$TMPFILE"
                if [[ $? -eq 0 ]]; then
@@ -6495,7 +6483,6 @@ sub_quic() {
                     QUIC_WAIT=5
                fi
           fi
-          throttle_connect
           OPENSSL_CONF='' echo | $use_openssl s_client -quic -alpn h3 -connect $NODEIP:$PORT -servername $NODE -no_ign_eof \
                2>$sclient_errfile  >$sclient_outfile &
           wait_kill $! $((QUIC_WAIT * 10))
@@ -6651,7 +6638,6 @@ sub_cipherlists() {
           fi
           if [[ $sclient_success -ne 0 ]] && [[ 1 -ne $(has_server_protocol ssl2) ]]; then
                if { [[ -z "$7" ]] || "$FAST"; } && "$HAS_SSL2" && listciphers "$1" "" -ssl2; then
-                    throttle_connect
                     $OPENSSL s_client -cipher "$1" $BUGS $STARTTLS -connect $NODEIP:$PORT $PROXY -ssl2 2>$ERRFILE >$TMPFILE </dev/null
                     sclient_connect_successful $? $TMPFILE
                     sclient_success=$?
@@ -7195,7 +7181,7 @@ read_sigalg_from_file() {
           2.16.840.1.101.3.4.3.22) tm_out "SLH-DSA-SHA2-192s" ;;
           2.16.840.1.101.3.4.3.23) tm_out "SLH-DSA-SHA2-192f" ;;
           2.16.840.1.101.3.4.3.24) tm_out "SLH-DSA-SHA2-256s" ;;
-          2.16.840.1.101.3.4.3.25) tm_out "SLH-DSA-SHAKE-256f" ;;
+          2.16.840.1.101.3.4.3.25) tm_out "SLH-DSA-SHA2-256f" ;;
           2.16.840.1.101.3.4.3.26) tm_out "SLH-DSA-SHAKE-128s" ;;
           2.16.840.1.101.3.4.3.27) tm_out "SLH-DSA-SHAKE-128f" ;;
           2.16.840.1.101.3.4.3.28) tm_out "SLH-DSA-SHAKE-192s" ;;
@@ -9661,7 +9647,7 @@ certificate_info() {
           2.16.840.1.101.3.4.3.22) cert_sig_algo="SLH-DSA-SHA2-192s" ;;
           2.16.840.1.101.3.4.3.23) cert_sig_algo="SLH-DSA-SHA2-192f" ;;
           2.16.840.1.101.3.4.3.24) cert_sig_algo="SLH-DSA-SHA2-256s" ;;
-          2.16.840.1.101.3.4.3.25) cert_sig_algo="SLH-DSA-SHAKE-256f" ;;
+          2.16.840.1.101.3.4.3.25) cert_sig_algo="SLH-DSA-SHA2-256f" ;;
           2.16.840.1.101.3.4.3.26) cert_sig_algo="SLH-DSA-SHAKE-128s" ;;
           2.16.840.1.101.3.4.3.27) cert_sig_algo="SLH-DSA-SHAKE-128f" ;;
           2.16.840.1.101.3.4.3.28) cert_sig_algo="SLH-DSA-SHAKE-192s" ;;
@@ -9682,7 +9668,7 @@ certificate_info() {
           2.16.840.1.101.3.4.3.22|SLH-DSA-SHA2-192s) cert_key_algo="SLH-DSA-SHA2-192s"; cert_keysize=48 ;;
           2.16.840.1.101.3.4.3.23|SLH-DSA-SHA2-192f) cert_key_algo="SLH-DSA-SHA2-192f"; cert_keysize=48 ;;
           2.16.840.1.101.3.4.3.24|SLH-DSA-SHA2-256s) cert_key_algo="SLH-DSA-SHA2-256s"; cert_keysize=64 ;;
-          2.16.840.1.101.3.4.3.25|SLH-DSA-SHA2-256f) cert_key_algo="SLH-DSA-SHAKE-256f"; cert_keysize=64 ;;
+          2.16.840.1.101.3.4.3.25|SLH-DSA-SHA2-256f) cert_key_algo="SLH-DSA-SHA2-256f"; cert_keysize=64 ;;
           2.16.840.1.101.3.4.3.26|SLH-DSA-SHAKE-128s) cert_key_algo="SLH-DSA-SHAKE-128s"; cert_keysize=32 ;;
           2.16.840.1.101.3.4.3.27|SLH-DSA-SHAKE-128f) cert_key_algo="SLH-DSA-SHAKE-128f"; cert_keysize=32 ;;
           2.16.840.1.101.3.4.3.28|SLH-DSA-SHAKE-192s) cert_key_algo="SLH-DSA-SHAKE-192s"; cert_keysize=48 ;;
@@ -12623,38 +12609,6 @@ starttls_telnet_dialog() {
 }
 
 
-# Makes sure that two connections to the target are started $CONNECT_DELAY seconds apart (--connect-delay),
-# which helps with servers or firewalls which rate limit connections, see #2092. The time when the next
-# connection is allowed is kept in a file as this function is also called from subshells, see s_client_options().
-# arg1 (optional): "wait" only waits until a connection would be allowed, without accounting for one. This is
-#                  for connects in background jobs, so that the waiting doesn't count towards their timeout.
-#
-throttle_connect() {
-     local next="" stampfile="$TEMPDIR/next_connect" frac
-     local -i now wait_us
-
-     [[ $CONNECT_DELAY_US -eq 0 ]] && return 0
-     [[ -s "$stampfile" ]] && read -r next < "$stampfile"
-     if [[ -z "$EPOCHREALTIME" ]]; then
-          # bash < 5 has no clock with sub-second resolution. Thus we wait the full delay
-          # before each connection but the first one.
-          [[ -n "$next" ]] && [[ "$next" != waited ]] && sleep $CONNECT_DELAY
-          [[ "$1" == wait ]] && next=waited || next=connected
-          printf '%s\n' "$next" > "$stampfile"
-          return 0
-     fi
-     now=${EPOCHREALTIME//[!0-9]/}          # microseconds, regardless of the decimal separator of the locale
-     [[ -z "$next" ]] && next=$now
-     wait_us=$(( next - now ))
-     if [[ $wait_us -gt 0 ]]; then
-          printf -v frac '%06d' $(( wait_us % 1000000 ))
-          sleep $(( wait_us / 1000000 )).$frac
-          now=$next
-     fi
-     [[ "$1" == wait ]] || printf '%s\n' "$(( now + CONNECT_DELAY_US ))" > "$stampfile"
-     return 0
-}
-
 # function to check for availability of a port. It doesn't block as fd_socket() does.
 # Also timeout isn't needed which is not a/v under MacOS.
 # - arg1: ip address (v4/v6)
@@ -12668,7 +12622,6 @@ is_tcp_port_open() {
      local hms=$3
      local elapsed=0
 
-     throttle_connect
      # vars need to be validated here, which happened in validate*()
      eval "exec ${fd}<>/dev/tcp/${host}/${port}" 2>/dev/null &
      local pid=$!
@@ -12722,7 +12675,6 @@ fd_socket() {
      fi
      if [[ -n "$PROXY" ]]; then
           # PROXYNODE works better than PROXYIP on modern versions of squid
-          throttle_connect
           if ! exec 5<> /dev/tcp/"${PROXYNODE}"/"${PROXYPORT}"; then
                outln
                pr_warning "$PROG_NAME: unable to open a socket to proxy $PROXYNODE:$PROXYPORT"
@@ -12768,7 +12720,6 @@ fd_socket() {
                     return 6
                fi
           fi
-          throttle_connect
           if ! exec 5<>/dev/tcp/"$nodeip"/"$PORT"; then
                # this can run into a long network timeout. We can't put this in the background because we
                # would need the fd of the socket which is in the subshell
@@ -18653,7 +18604,6 @@ run_renego() {
                          && [[ $k -lt 120 ]]; \
                        do sleep $ssl_reneg_wait; ((k++)); if (tail -5 $TMPFILE| grep -qa '^closed'); then break; fi; done; \
                done) 2> /dev/null | \
-               throttle_connect wait
                $OPENSSL_NOTIMEOUT s_client $(s_client_options "$proto $legacycmd $STARTTLS $BUGS -connect $NODEIP:$PORT $PROXY $SNI") >$TMPFILE 2>$ERRFILE &
           pid=$!
           ( sleep $((ssl_reneg_attempts*3+3)) && kill $pid && touch $TEMPDIR/was_killed ) >&2 2>/dev/null &
@@ -18848,7 +18798,6 @@ sub_breach_helper() {
      local detected_compression=""
      local -i was_killed=0
 
-     throttle_connect wait
      safe_echo "$get_command" | $OPENSSL s_client $(s_client_options "$OPTIMAL_PROTO $BUGS -quiet -ign_eof -connect $NODEIP:$PORT $PROXY $SNI") 1>$TMPFILE 2>$ERRFILE &
      wait_kill $! $((HEADER_MAXSLEEP * 10))
      was_killed=$?                 # !=0 when it was killed
@@ -19068,7 +19017,6 @@ run_sweet32() {
           done
           if "$HAS_SSL2"; then
                if [[ 1 -ne $(has_server_protocol "ssl2") ]]; then
-                    throttle_connect
                     $OPENSSL s_client $STARTTLS $BUGS -ssl2 -cipher $ssl2_sweet32_ciphers -connect $NODEIP:$PORT $PROXY >$TMPFILE 2>$ERRFILE </dev/null
                     sclient_connect_successful $? $TMPFILE
                     if [[ $? -eq 0 ]]; then
@@ -19526,7 +19474,6 @@ run_freak() {
           sclient_success=$?
           debugme grep -Ea "error|failure" $ERRFILE | grep -Eav "unable to get local|verify error"
           if [[ $sclient_success -ne 0 ]] && "$HAS_SSL2"; then
-               throttle_connect
                $OPENSSL s_client $STARTTLS $BUGS -cipher $exportrsa_cipher_list -connect $NODEIP:$PORT $PROXY -ssl2 >$TMPFILE 2>$ERRFILE </dev/null
                sclient_connect_successful $? $TMPFILE
                sclient_success=$?
@@ -20615,7 +20562,6 @@ run_rc4() {
                done
           fi
      elif "$HAS_SSL2" && [[ -n "$sslv2_ciphers_ossl" ]] && [[ $(has_server_protocol ssl2) -ne 1 ]]; then
-          throttle_connect
           $OPENSSL s_client -cipher "${sslv2_ciphers_ossl:1}" $STARTTLS $BUGS -connect $NODEIP:$PORT $PROXY -ssl2 >$TMPFILE 2>$ERRFILE </dev/null
           sclient_connect_successful $? "$TMPFILE"
           if [[ $? -eq 0 ]]; then
@@ -22113,7 +22059,6 @@ help() {
      --warnings <batch|off>        "batch" doesn't continue when a testing error is encountered, off continues and skips warnings
      --socket-timeout <seconds>    useful to avoid hangers. Max <seconds> to wait for the TCP connect to get ACKed
      --openssl-timeout <seconds>   useful to avoid hangers. Max <seconds> to wait before openssl connect will be terminated
-     --connect-delay <seconds>     wait <seconds> (e.g. 0.5) between starting two connections to the target, for rate limiting servers
 
 single check as <options>  ("$PROG_NAME URI" does everything except -E and -g):
      -e, --each-cipher             checks each local cipher remotely (deprecated)
@@ -22375,7 +22320,6 @@ ROBOT_TIMEOUT: $ROBOT_TIMEOUT
 USLEEP_SND $USLEEP_SND
 USLEEP_REC $USLEEP_REC
 HEADER_MAXSLEEP: $HEADER_MAXSLEEP
-CONNECT_DELAY: $CONNECT_DELAY
 
 SOCAT: $SOCAT
 
@@ -23590,7 +23534,6 @@ get_txt_record() {
 shouldwedo_ipv6() {
      "$do_ipv4_only" && return 0
      # This could be dangerous if there would be no validation for hostname and port
-     throttle_connect
      bash -c "exec 5<>/dev/tcp/$1/$PORT" &>/dev/null &
      wait_kill $! $((MAX_WAITSOCK * 10))
      if [[ $? -eq 3 ]]; then
@@ -23600,7 +23543,6 @@ shouldwedo_ipv6() {
           do_ipv6_only=false                 # Ensures round brackets enclosing IPv6 addresses and we don't try IPv6 anymore
      else
           # we're trying in the foreground again, only to get the return code
-          throttle_connect
           bash -c "exec 5<>/dev/tcp/$1/$PORT" &>/dev/null
           if [[ $? -eq 0 ]]; then
                IPv6_OK=true
@@ -24223,7 +24165,6 @@ determine_optimal_proto() {
                   { "$HAS_TLS13" && ! "$HAS_ENABLE_PHA" && [[ -z "$proto" || "$proto" == -tls1_3 ]] && [[ $(has_server_protocol "tls1_3") -ne 1 ]]; }; then
                     $OPENSSL s_client $(s_client_options "$proto $BUGS -connect $NODEIP:$PORT -msg $PROXY $SNI") </dev/null >$TMPFILE 2>>$ERRFILE
                else
-                    throttle_connect wait
                     safe_echo "$GET_REQ11" | $OPENSSL s_client $(s_client_options "$proto $BUGS -connect $NODEIP:$PORT -msg $PROXY $SNI -ign_eof -enable_pha") >$TMPFILE 2>>$ERRFILE &
                     wait_kill $! $((HEADER_MAXSLEEP * 10))
                     if [[ $? -eq 0 ]]; then
@@ -24262,7 +24203,6 @@ determine_optimal_proto() {
                     if [[ "$tmp" == tls1_3 ]] && [[ -n "$URL_PATH" ]] && [[ "$URL_PATH" != / ]] && ! "$HAS_ENABLE_PHA"; then
                          if [[ "$(has_server_protocol "tls1_2")" -eq 0 ]] || [[ "$(has_server_protocol "tls1_1")" -eq 0 ]] || \
                             [[ "$(has_server_protocol "tls1")" -eq 0 ]] || [[ "$(has_server_protocol "ssl3")" -eq 0 ]]; then
-                              throttle_connect wait
                               safe_echo "$GET_REQ11" | $OPENSSL s_client $(s_client_options "$BUGS -connect $NODEIP:$PORT -msg $PROXY $SNI -ign_eof -no_tls1_3") >$TEMPDIR/client_auth_test.txt 2>>$ERRFILE &
                               wait_kill $! $((HEADER_MAXSLEEP * 10))
                               # If the HTTP properly finished within $HEADER_MAXSLEEP and didn't hang, then
@@ -24450,7 +24390,6 @@ quic_precheck() {
                QUIC_SUPPORTED=uncertain
                return 3
           fi
-          throttle_connect
           OPENSSL_CONF='' echo | $use_openssl s_client -quic -alpn h3 -connect $NODEIP:$PORT -servername $NODE -no_ign_eof >/dev/null 2>&1 &
           wait_kill $! $((QUIC_WAIT * 6))
           if [[ $? -eq 3 ]]; then
@@ -25906,7 +25845,7 @@ prepare_additional_ca_files() {
 
 
 parse_cmd_line() {
-     local outfile_arg="" connect_delay_frac=""
+     local outfile_arg=""
      local cipher_mapping
      local -i subret=0
 
@@ -26462,10 +26401,6 @@ parse_cmd_line() {
                     SOCKET_TIMEOUT="$(parse_opt_equal_sign "$1" "$2")"
                     [[ $? -eq 0 ]] && shift
                     ;;
-               --connect-delay|--connect-delay=*)
-                    CONNECT_DELAY="$(parse_opt_equal_sign "$1" "$2")"
-                    [[ $? -eq 0 ]] && shift
-                    ;;
                --mapping|--mapping=*)
                     cipher_mapping="$(parse_opt_equal_sign "$1" "$2")"
                     [[ $? -eq 0 ]] && shift
@@ -26584,13 +26519,6 @@ parse_cmd_line() {
      # Should be called after set_scanning_defaults() and set_skip_tests()
      if [[ ! ${SKIP_TESTS[*]} =~ rating ]] ; then
           set_rating_state
-     fi
-
-     if [[ -n "$CONNECT_DELAY" ]]; then
-          [[ "$CONNECT_DELAY" =~ ^([0-9]+)(\.([0-9]{1,6}))?$ ]] || \
-               fatal_cmd_line "--connect-delay / CONNECT_DELAY needs to be a number of seconds like 2 or 0.5, not \"$CONNECT_DELAY\"" $ERR_CMDLINE
-          connect_delay_frac="${BASH_REMATCH[3]}000000"
-          CONNECT_DELAY_US=$(( 10#${BASH_REMATCH[1]} * 1000000 + 10#${connect_delay_frac:0:6} ))
      fi
 
      CMDLINE_PARSED=true

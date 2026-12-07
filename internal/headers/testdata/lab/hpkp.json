@@ -1,0 +1,137 @@
+{
+          "clientProblem1" : [
+                            {
+                                "id"           : "engine_problem",
+                                "severity"     : "WARN",
+                                "finding"      : "No engine or GOST support via engine with your /usr/bin/openssl"
+                           }
+          ],
+          "Invocation"  : "testssl.sh --quiet --warnings off --color 0 -h --jsonfile-pretty /out/h/hpkp.json --ip 127.0.0.1 --nodns none --assume-http https://lab.test:44510/hpkp",
+          "at"          : "orbstack:/usr/bin/openssl",
+          "version"     : "3.3dev ",
+          "openssl"     : "OpenSSL 3.5.9 from Wed Sep 30 07:09:33 2026",
+          "startTime"   : "1796634382",
+          "scanResult"  : [
+                            {
+                                "id"           : "DNS_HTTPS_rrecord",
+                                "severity"     : "INFO",
+                                "finding"      : "check skipped as instructed"
+                           },          {
+                    "targetHost"      : "lab.test",
+                    "ip"              : "127.0.0.1",
+                    "port"            : "44510",
+                    "rDNS"            : "(instructed to skip DNS queries)",
+                    "service"         : "HTTP",
+                    "pretest"           : [
+                            {
+                                "id"           : "pre_128cipher",
+                                "severity"     : "INFO",
+                                "finding"      : "No 128 cipher limit bug"
+                           }
+                    ],
+                    "protocols"         : [
+
+                    ],
+                    "grease"            : [
+
+                    ],
+                    "ciphers"           : [
+
+                    ],
+                    "serverPreferences" : [
+
+                    ],
+                    "fs"                : [
+
+                    ],
+                    "serverDefaults"    : [
+
+                    ],
+                    "headerResponse"    : [
+                            {
+                                "id"           : "HTTP_status_code",
+                                "severity"     : "INFO",
+                                "finding"      : "200 OK ('/hpkp')"
+                           },{
+                                "id"           : "HTTP_clock_skew",
+                                "severity"     : "INFO",
+                                "finding"      : "0 seconds from localtime"
+                           },{
+                                "id"           : "HTTP_headerTime",
+                                "severity"     : "INFO",
+                                "finding"      : "1796634386"
+                           },{
+                                "id"           : "HSTS",
+                                "severity"     : "LOW",
+                                "finding"      : "not offered"
+                           },{
+                                "id"           : "HPKP_SPKIs",
+                                "severity"     : "OK",
+                                "finding"      : "4 keys pinned in header"
+                           },{
+                                "id"           : "HPKP_age",
+                                "severity"     : "OK",
+                                "finding"      : "HPKP age is set to 60 days (5184000 sec)"
+                           },{
+                                "id"           : "HPKP_subdomains",
+                                "severity"     : "INFO",
+                                "finding"      : "is valid for subdomains as well"
+                           },{
+                                "id"           : "HPKP_preload",
+                                "severity"     : "INFO",
+                                "finding"      : "NOT marked for browser preloading"
+                           },{
+                                "id"           : "HPKP_3Oene+BN/WPQcjWfY+cbxVy3R7cpZq7fiYDn+WOOUbo",
+                                "severity"     : "OK",
+                                "finding"      : "SPKI 3Oene+BN/WPQcjWfY+cbxVy3R7cpZq7fiYDn+WOOUbo matches the host certificate"
+                           },{
+                                "id"           : "HPKP_KhlQ9Qvw7TV6vTU6NbqQKHoXNCFfpem+9Vh/Wo5A6EA",
+                                "severity"     : "OK",
+                                "finding"      : "SPKI KhlQ9Qvw7TV6vTU6NbqQKHoXNCFfpem+9Vh/Wo5A6EA matches Intermediate CA 'Lab Intermediate ' pinned in the HPKP header"
+                           },{
+                                "id"           : "HPKP_++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI",
+                                "severity"     : "INFO",
+                                "finding"      : "SPKI ++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI matches Root CA 'Amazon Root CA 1' pinned. (Root backup SPKI)"
+                           },{
+                                "id"           : "HPKP_bm90IGEgcmVhbCBwaW4gYXQgYWxsIQ",
+                                "severity"     : "INFO",
+                                "finding"      : "SPKI bm90IGEgcmVhbCBwaW4gYXQgYWxsIQ doesn't match anything. This is ok for a backup for any certificate"
+                           },{
+                                "id"           : "banner_server",
+                                "severity"     : "INFO",
+                                "finding"      : "No Server banner line in header, interesting!"
+                           },{
+                                "id"           : "banner_application",
+                                "severity"     : "INFO",
+                                "finding"      : "No application banner found"
+                           },{
+                                "id"           : "cookie_count",
+                                "severity"     : "INFO",
+                                "finding"      : "0 at '/hpkp'"
+                           },{
+                                "id"           : "security_headers",
+                                "severity"     : "MEDIUM",
+                                "finding"      : "--"
+                           },{
+                                "id"           : "banner_reverseproxy",
+                                "severity"     : "INFO",
+                                "cwe"          : "CWE-200",
+                                "finding"      : "--"
+                           }
+                    ],
+                    "vulnerabilities"   : [
+
+                    ],
+                    "cipherTests"       : [
+
+                    ],
+                    "browserSimulations": [
+
+                    ],
+                    "rating"            : [
+
+                    ]
+          }
+          ],
+                    "scanTime"  : 4
+}

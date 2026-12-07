@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Date: Mon, 07 Dec 2026 08:55:36 GMT
+Server: lfserver
+X-Frame-Options: DENY
+Set-Cookie: z=1; secure
+
+<html><body>hi</body></html>

@@ -63,7 +63,7 @@ These are estimates, to be replaced by measurements once the probe engine exists
 |---|---|---|---|
 | Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
 | Groups and signature algorithms | ~30–100 | ~15–40 | measured in the lab: the same tests as testssl.sh's run_fs with as many connections, minus run_fs's second enumeration of the forward secret ciphers |
-| Certificates, resumption, no-SNI, HTTP | ~25 | ~8–25 | measured in the lab: certificates take the same handshakes as testssl.sh (7–14), minus its SSLv3 retries; the other server defaults (extensions, ticket, resumption, early data, compression, client auth, TLS time) 1–8 more, as most facts come from handshakes made anyway. HTTP still to come |
+| Certificates, resumption, no-SNI, HTTP | ~25 | ~9–26 | measured in the lab: certificates take the same handshakes as testssl.sh (7–14), minus its SSLv3 retries; the other server defaults (extensions, ticket, resumption, early data, compression, client auth, TLS time) 1–8 more, as most facts come from handshakes made anyway. The HTTP request takes 1 connection where testssl.sh takes 3 (service detection, then run_http_header's background and foreground request) and a 4th for HPKP's chain |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Secure renegotiation and CRIME can come from the ServerHellos of other probes (renegotiation_info, compression method), which leaves about 5 |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
 | **Total** | **~235** | **~45–75** | |
@@ -148,6 +148,18 @@ Each is ported faithfully, with a comment where it lives:
   server sent the issuer's certificate; without that there is no `cert_ocspRevoked` at all.
 - The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
   OBSOLETED list loses 8 ciphers on servers with the 128 cipher limit bug (`SERVER_SIZE_LIMIT_BUG`).
+- The HTTP header checks (`internal/headers`):
+  - HSTS: `max-age=0` and an empty or quoted-away value are "misconfiguration, specified not a number for
+    max-age"; the "disabled" branch can't be reached.
+  - Status: a status line without a reason phrase keeps its `\r` ("Unexpected 200 @ '/'"); the redirect test
+    `=~ 20` also matches 202 and 520. Location and WWW-Authenticate are found case-sensitively.
+  - Date: only `Date:` and `date:` lines count; two of them are joined, which GNU date can't parse, so the
+    clock skew becomes the age minus the local time. An Age that isn't a number counts as 0.
+  - `cookie_httponly`'s text uses the secure count; the NetScaler test `^[NSC_]` takes every cookie whose name
+    starts with N, S, C or _; the F5 loop stops at the first cookie without a value, and its `IFS='=' read`
+    strips one trailing `=` only from a single-word value.
+  - The reverse proxy banners are joined without a separator, and `^X-OWA-Version^` can never match.
+  - HPKP compares pins without their base64 padding, and names the last intermediate's issuer as the CA.
 
 ## Milestones
 
@@ -167,7 +179,8 @@ Each is ported faithfully, with a comment where it lives:
    chains, OCSP staples, SCTs, the certificate without SNI, the TLS 1.3 session ticket), identical on
    seven. The rest of the server defaults too (TLS extensions, tickets, resumption by ticket and ID with
    TLS 1.2 and 1.3, early data, certificate compression, client authentication, TLS time), identical on
-   eighteen. Next: the HTTP request, the vulnerability probes.
+   eighteen. The HTTP request too (service detection and every finding of `headerResponse`, over TLS 1.3
+   and TLS 1.2, in one connection), identical on 52 crafted answers. Next: the vulnerability probes.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

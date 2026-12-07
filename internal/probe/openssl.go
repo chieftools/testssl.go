@@ -126,7 +126,12 @@ type OpenSSLHello struct {
 	// PSK resumes a TLS 1.3 session (-sess_in); EarlyData is sent as early data with it (-early_data).
 	PSK       *Ticket
 	EarlyData []byte
+	// Request is written once the handshake is done, as s_client does with what it reads from stdin; the
+	// answer goes into the reply's App. TLS 1.3 with Complete, TLS 1.2 through handshake12Hello.
+	Request []byte
 }
+
+func (h OpenSSLHello) request() []byte { return h.Request }
 
 func (h OpenSSLHello) offeredPSK() []byte {
 	if h.PSK == nil {

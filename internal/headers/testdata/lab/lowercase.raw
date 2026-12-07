@@ -1,0 +1,12 @@
+HTTP/1.1 200 OK
+date: {{NOW}}
+server: lower
+x-powered-by: Express
+x-cache-status: HIT
+x-forwarded-for: 10.0.0.1
+forwarded: for=192.0.2.60
+x-server-name: web1
+strict-transport-security: max-age=15552000
+set-cookie: q=1; secure; httponly
+
+<html><body>hi</body></html>

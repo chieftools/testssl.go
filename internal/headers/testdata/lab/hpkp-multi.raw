@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Public-Key-Pins: pin-sha256="++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI="; max-age=1
+public-key-pins: pin-sha256="x"
+
+<html><body>hi</body></html>

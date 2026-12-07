@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Set-Cookie: empty=; path=/
+Set-Cookie: BIGipServerpool=1677787402.36895.0000; path=/
+
+<html><body>hi</body></html>

@@ -14,6 +14,11 @@ import (
 
 // Reply is what a server answered to a ClientHello.
 type Reply struct {
+	// App is the server's answer to a request sent after the handshake (OpenSSLHello.Request).
+	App *AppData
+	// started is when the connection was opened: testssl.sh's wait for an HTTP answer counts from there.
+	started time.Time
+
 	// Version is the protocol of the ServerHello (from supported_versions for TLS 1.3), 0 without one.
 	Version uint16
 	Cipher  uint16
@@ -339,4 +344,63 @@ func distinguishedNames(b []byte) [][]byte {
 		b = b[2+n:]
 	}
 	return out
+}
+
+// AppData is what the server sent after the handshake in answer to a request, decrypted, until it closed
+// the connection or the wait ended.
+type AppData struct {
+	Data []byte
+	// End is when the server closed the connection, or when the wait ended (TimedOut).
+	End      time.Time
+	TimedOut bool
+}
+
+// requester is a hello that sends a request after the handshake.
+type requester interface{ request() []byte }
+
+// httpWait is how long testssl.sh lets s_client run for the HTTP request (HEADER_MAXSLEEP, 5 s) before it
+// kills it.
+const httpWait = 5 * time.Second
+
+// readApp reads records with open until the server closes the connection or sends an alert, or the
+// deadline passes, collecting the application data.
+func readApp(c net.Conn, deadline time.Time, open func(hdr, body []byte) (byte, []byte, error), onHandshake func([]byte)) *AppData {
+	c.SetReadDeadline(deadline)
+	app := &AppData{}
+	hdr := make([]byte, 5)
+	for {
+		if _, err := io.ReadFull(c, hdr); err != nil {
+			var ne net.Error
+			app.TimedOut = errors.As(err, &ne) && ne.Timeout()
+			break
+		}
+		n := int(binary.BigEndian.Uint16(hdr[3:]))
+		if n > 1<<14+2048 {
+			break
+		}
+		body := make([]byte, n)
+		if _, err := io.ReadFull(c, body); err != nil {
+			var ne net.Error
+			app.TimedOut = errors.As(err, &ne) && ne.Timeout()
+			break
+		}
+		typ, pt, err := open(hdr, body)
+		if err != nil {
+			break
+		}
+		if typ == 0x15 {
+			break
+		}
+		if typ == 0x16 && onHandshake != nil {
+			onHandshake(pt)
+		}
+		if typ == 0x17 {
+			app.Data = append(app.Data, pt...)
+		}
+	}
+	app.End = time.Now()
+	if app.TimedOut {
+		app.End = deadline
+	}
+	return app
 }

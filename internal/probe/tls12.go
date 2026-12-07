@@ -192,7 +192,7 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	} else {
 		master = prf12(st.prf, pms, "master secret", append(append([]byte{}, clientRandom...), r.Random...), 48)
 	}
-	w := newWriter12(st, master, clientRandom, r.Random, r.Extension)
+	w := newWriter12(st, master, clientRandom, r.Random, r.Extension, false)
 	if w == nil {
 		return
 	}
@@ -204,7 +204,22 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	if _, err := c.Write(msg); err != nil {
 		return
 	}
+	if h.Request != nil {
+		c.SetReadDeadline(r.started.Add(httpWait))
+	}
 	readFinish12(c, out)
+	if h.Request == nil || !out.completed {
+		return
+	}
+	rd := newWriter12(st, master, clientRandom, r.Random, r.Extension, true)
+	if rd == nil {
+		return
+	}
+	rd.seq = 1 // the server's Finished was record 0
+	if _, err := c.Write(w.seal(0x17, h.Request)); err != nil {
+		return
+	}
+	r.App = readApp(c, r.started.Add(httpWait), rd.open, nil)
 }
 
 func record(typ byte, body []byte) []byte {
@@ -293,7 +308,8 @@ type writer12 struct {
 	seq    uint64
 }
 
-func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func(uint16) ([]byte, bool)) *writer12 {
+// newWriter12 makes the record protection of the client's direction, or of the server's with server.
+func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func(uint16) ([]byte, bool), server bool) *writer12 {
 	macLen := 0
 	if st.mac != nil {
 		macLen = st.mac().Size()
@@ -307,9 +323,14 @@ func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func
 	}
 	kb := prf12(st.prf, master, "key expansion", append(append([]byte{}, serverRandom...), clientRandom...),
 		2*macLen+2*st.keyLen+2*ivLen)
-	w := &writer12{st: st, macKey: kb[:macLen]}
-	key := kb[2*macLen : 2*macLen+st.keyLen]
-	iv := kb[2*macLen+2*st.keyLen : 2*macLen+2*st.keyLen+ivLen]
+	// key block: client MAC key, server MAC key, client key, server key, client IV, server IV
+	side := 0
+	if server {
+		side = 1
+	}
+	w := &writer12{st: st, macKey: kb[side*macLen : (side+1)*macLen]}
+	key := kb[2*macLen+side*st.keyLen : 2*macLen+(side+1)*st.keyLen]
+	iv := kb[2*macLen+2*st.keyLen+side*ivLen : 2*macLen+2*st.keyLen+(side+1)*ivLen]
 	var err error
 	switch st.cipher {
 	case "gcm":
@@ -377,6 +398,63 @@ func (w *writer12) seal(typ byte, pt []byte) []byte {
 		body = mac.Sum(body)
 	}
 	return record(typ, body)
+}
+
+// open removes the protection of one record of the server; MACs are not checked (testssl.sh only reads).
+func (w *writer12) open(hdr, body []byte) (byte, []byte, error) {
+	typ := hdr[0]
+	if typ == 0x15 && w.seq == 0 {
+		return typ, body, nil
+	}
+	var seq [8]byte
+	binary.BigEndian.PutUint64(seq[:], w.seq)
+	w.seq++
+	ad := func(n int) []byte {
+		return append(append([]byte{}, seq[:]...), typ, hdr[1], hdr[2], byte(n>>8), byte(n))
+	}
+	switch {
+	case w.aead != nil && w.st.cipher == "gcm":
+		if len(body) < 8+w.aead.Overhead() {
+			return 0, nil, errMalformed
+		}
+		nonce := append(append([]byte{}, w.salt...), body[:8]...)
+		pt, err := w.aead.Open(nil, nonce, body[8:], ad(len(body)-8-w.aead.Overhead()))
+		return typ, pt, err
+	case w.aead != nil:
+		if len(body) < w.aead.Overhead() {
+			return 0, nil, errMalformed
+		}
+		nonce := append([]byte{}, w.salt...)
+		for i := range seq {
+			nonce[4+i] ^= seq[i]
+		}
+		pt, err := w.aead.Open(nil, nonce, body, ad(len(body)-w.aead.Overhead()))
+		return typ, pt, err
+	}
+	bs, macLen := w.block.BlockSize(), w.st.mac().Size()
+	if w.etm {
+		if len(body) < macLen {
+			return 0, nil, errMalformed
+		}
+		body = body[:len(body)-macLen]
+	}
+	if len(body) < 2*bs || len(body)%bs != 0 {
+		return 0, nil, errMalformed
+	}
+	pt := make([]byte, len(body)-bs)
+	cipher.NewCBCDecrypter(w.block, body[:bs]).CryptBlocks(pt, body[bs:])
+	pad := int(pt[len(pt)-1]) + 1
+	if pad > len(pt) {
+		return 0, nil, errMalformed
+	}
+	pt = pt[:len(pt)-pad]
+	if !w.etm {
+		if len(pt) < macLen {
+			return 0, nil, errMalformed
+		}
+		pt = pt[:len(pt)-macLen]
+	}
+	return typ, pt, nil
 }
 
 // readFinish12 reads the server's answer to the client's Finished: a NewSessionTicket, its

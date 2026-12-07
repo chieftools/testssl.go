@@ -208,3 +208,43 @@ directory, each server with the proxy on the next port.
 **When Cert Chief's testssl.sh image gets a different OpenSSL, these have to follow:** capture new hellos with
 the proxy, regenerate the cipher list (the command is in its header), update `osslSupportedCurves`
 (`internal/probe/fs.go`, from `openssl list -tls1_2 -tls-groups` and `-tls1_3`), and compare.
+
+## The HTTP request (run_http_header and the header checks)
+
+testssl.sh asks for the URL path three times: `service_detection` sends its GET with `s_client -quiet`, then
+`run_http_header` sends it in the background, waits up to 5 seconds (`wait_kill`) and, if that finished,
+sends it once more in the foreground. HPKP adds a fourth connection (`s_client -showcerts`) for the chain.
+testssl.go sends the same request once, on a handshake with the hello of those s_client calls
+(OpenSSL's whole cipher list, TLS 1.0 to 1.3, SNI), completed by its own TLS 1.3 or TLS 1.2 client
+(`internal/probe/http.go`). It reads the answer until the server closes, sends an alert or 5 seconds have
+passed, and keeps the bytes, the time and the chain (`model.HTTPResponse`). Everything else is derived from
+that in `internal/headers`: the service, the status, the clock skew, HSTS, HPKP, the banners, the cookies
+(F5 and NetScaler decoding included), the security headers and the reverse proxy banners. A server that
+keeps the connection open after its answer gets testssl.sh's "(± 1.5)" and 5-second correction, as with
+`wait_kill`.
+
+The lab server is `rawhttps` in the scratch directory: Go's crypto/tls (TLS 1.3, and a TLS 1.2-only listener
+with ECDHE-RSA-AES128-SHA), which answers each path with the bytes of `cases/<path>.raw`, `{{NOW}}` replaced
+by its current time. `probecheck -path /<case>` compares `service` and every `headerResponse` finding with
+testssl.sh's (`--assume-http -h https://lab.test:port/<case>`), CWEs included. The clock skew may differ by
+up to 2 seconds, or for a fixed Date by the time between the two scans.
+
+| Cases | What they test |
+|---|---|
+| full, lowercase, multi-sec, ctrl | every security header, duplicates, lowercase names, a leading space, control characters, quotes and backslashes |
+| st-*, redir-* | 100, 202, 206, 301/302/307 to http and https, 400, 401, 404, 503, 520, no reason phrase |
+| hsts-* | max-age 0, quoted, missing, too short, text, twice; includeSubDomains and preload as words |
+| date-*, nodate | RFC 850, asctime, CET, two Date lines, garbage, `DATE:`, a non-numeric Age |
+| server-*, ipv4 | Server line edge cases (`Server:x`, `Server-Timing`, `Servers:`), IPv4 addresses in headers |
+| cookies-* | F5 (IPv4, IPv6, routed domains, encrypted, the stop at an empty value), NetScaler, secure and HttpOnly counts |
+| hpkp-* | pins of the leaf, the intermediate, a root from ca_hashes.txt and a backup; one pin, report-only, both, twice |
+| lf-only, nobody-blank, garbage, smtp, mongo | LF line ends, no blank line, no HTTP at all, another service |
+| hang-headers, silent-nothing, close-empty | an answer without close (5 s), no answer, a close without answer |
+
+All 52 cases are identical on TLS 1.3, and the 5 run on TLS 1.2 (CBC with HMAC-SHA1) too. testssl.go makes
+1 connection for the request. The answers and testssl.sh's reports are the golden files of
+`internal/headers/testdata/lab`, which `go test` replays without a network.
+
+Not done yet: the request on servers with only TLS 1.0 or 1.1, or with a TLS 1.2 suite outside the ones
+`internal/probe/tls12.go` implements (`probe.ErrHTTPUnsupported`). testssl.go also assumes that testssl.sh's
+repeat of the request gets the same answer; on a server that answers differently each time, they can differ.

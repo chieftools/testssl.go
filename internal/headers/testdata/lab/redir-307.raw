@@ -1,0 +1,5 @@
+HTTP/1.1 307 Temporary Redirect
+Date: Mon, 07 Dec 2026 08:55:36 GMT
+location: http://lab.test/lower
+
+<html><body>hi</body></html>

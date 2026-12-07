@@ -1,0 +1,9 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Server:nginx
+SERVER: upper
+server: lower
+Server-Timing: x
+Servers: plural
+
+<html><body>hi</body></html>

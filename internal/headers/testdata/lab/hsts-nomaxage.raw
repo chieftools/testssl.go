@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Strict-Transport-Security: includeSubDomains
+
+<html><body>hi</body></html>

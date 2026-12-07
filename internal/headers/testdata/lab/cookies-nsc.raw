@@ -1,0 +1,9 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Set-Cookie: NSC_tmbc=ffffffff3d9e5cdb45525d5f4f58455e445a4a42378b; path=/; HttpOnly
+Set-Cookie: SESSID=abcdef; path=/
+Set-Cookie: _ga=GA1.2.3; path=/
+Set-Cookie: Cart==deadbeef; path=/
+Set-Cookie: other=1
+
+<html><body>hi</body></html>

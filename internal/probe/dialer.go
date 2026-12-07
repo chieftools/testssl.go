@@ -118,6 +118,7 @@ func retryable(err error) bool {
 }
 
 func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply, error) {
+	start := time.Now()
 	c, err := d.dial(ctx, addr)
 	if err != nil {
 		return nil, retryErr{err}
@@ -132,7 +133,7 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	if _, err := c.Write(out); err != nil {
 		return nil, retryErr{err}
 	}
-	r := &Reply{Alert: -1}
+	r := &Reply{Alert: -1, started: start}
 	err = readReply(c, r)
 	transcript := rec[5:]
 	if r.hrr && err == nil {
@@ -144,7 +145,7 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 		if serr != nil {
 			return &Reply{Alert: -1}, nil // testssl.sh gives up as well
 		}
-		r = &Reply{Alert: -1, Retried: true, sawServer: true, HRRExtensions: r.Extensions}
+		r = &Reply{Alert: -1, Retried: true, sawServer: true, HRRExtensions: r.Extensions, started: start}
 		ccs := []byte{0x14, 0x03, 0x03, 0x00, 0x01, 0x01}
 		if _, err := c.Write(append(ccs, second...)); err != nil {
 			return r, nil
@@ -162,7 +163,15 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 		}
 		r.decryptFlight(c, append(append([]byte{}, transcript...), r.raw[0]...))
 		if cp, ok := h.(completer); ok && cp.completes() && r.Decrypted {
-			r.finish(c, !r.Retried, time.Now().Add(ticketWait)) // no ticket is a result too
+			var req []byte
+			if rq, ok := h.(requester); ok {
+				req = rq.request()
+			}
+			if req != nil {
+				r.finish(c, !r.Retried, start.Add(httpWait), req)
+			} else {
+				r.finish(c, !r.Retried, time.Now().Add(ticketWait), nil) // no ticket is a result too
+			}
 		}
 	}
 	if err != nil && !r.OK() && r.Alert < 0 {

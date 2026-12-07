@@ -1,0 +1,7 @@
+HTTP/1.1 301 Moved Permanently
+Date: Mon, 07 Dec 2026 08:55:36 GMT
+Location: http://lab.test/next
+Server: Apache
+Age: 3600
+
+<html><body>hi</body></html>

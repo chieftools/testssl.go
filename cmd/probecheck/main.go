@@ -1,20 +1,23 @@
 // Command probecheck scans a lab server with the probe engine and compares the result with a testssl.sh
 // report of the same server: the model rebuilt from it (protocols, cipher suites per protocol in order,
-// their key exchange, the cipher order), the fs section, and the certificate findings of serverDefaults.
+// their key exchange, the cipher order), the fs section, serverDefaults, the service and headerResponse.
 // Only for servers you run yourself.
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/chieftools/testssl.go/internal/fs"
+	"github.com/chieftools/testssl.go/internal/headers"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/probe"
@@ -26,6 +29,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:44331", "server address")
 	sni := flag.String("sni", "localhost", "server name to send")
 	rep := flag.String("report", "", "testssl.sh JSON report of the same server to compare with")
+	path := flag.String("path", "/", "URL path of the HTTP request")
+	ua := flag.String("user-agent", "", "user agent of the HTTP request (default testssl.sh's)")
 	flag.Parse()
 
 	d := probe.NewDialer()
@@ -49,8 +54,15 @@ func main() {
 	if err := sc.Defaults(context.Background(), s); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs, %d certificates, %d other server defaults), %v\n",
-		d.Conns(), cipherConns, fsConns, certConns, d.Conns()-cipherConns-fsConns-certConns, time.Since(start).Round(time.Millisecond))
+	defConns := d.Conns() - cipherConns - fsConns - certConns
+	if err := sc.HTTP(context.Background(), s, probe.HTTPOptions{Path: *path, Host: *sni, UserAgent: *ua}); errors.Is(err, probe.ErrHTTPUnsupported) {
+		fmt.Println("HTTP request not possible yet:", err)
+	} else if err != nil {
+		log.Fatal(err)
+	}
+	hopt := headers.Options{AssumeHTTP: true}
+	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs, %d certificates, %d other server defaults, %d HTTP), %v\n",
+		d.Conns(), cipherConns, fsConns, certConns, defConns, d.Conns()-cipherConns-fsConns-certConns-defConns, time.Since(start).Round(time.Millisecond))
 	if *rep == "" {
 		fmt.Print(strings.Join(append(describe(s), findings(fs.Findings(s))...), "\n"), "\n")
 		return
@@ -70,11 +82,32 @@ func main() {
 		want = append(want, findings(sr.Sections["fs"])...)
 	}
 	if len(sr.Sections["serverDefaults"]) > 0 {
-		// the service (the HTTP probe is still to come) and the time of the scan, for expiry, come from the report
-		o := oracle.FromScanResult(sr)
-		s.Service, s.ScanTime = o.Service, o.ScanTime
+		// the time of the scan, for expiry, comes from the report
+		_, s.Service = headers.ServiceFinding(s, hopt)
+		s.ScanTime = oracle.FromScanResult(sr).ScanTime
 		got = append(got, findings(serverdefaults.Findings(s, serverdefaults.DefaultOptions()))...)
 		want = append(want, findings(sr.Sections["serverDefaults"])...)
+	}
+	if sr.Service != "" || len(sr.Sections["headerResponse"]) > 0 {
+		f, _ := headers.ServiceFinding(s, hopt)
+		got = append(got, "service "+f.Finding)
+		want = append(want, "service "+sr.Service)
+		if len(sr.Sections["headerResponse"]) > 0 {
+			hr := headers.Findings(s, hopt)
+			// a fixed Date gives a skew that moves with the local time: testssl.sh's is from start to start+scanTime
+			var shift, slack int64
+			if s.HTTP != nil {
+				start, _ := strconv.ParseInt(sr.StartTime, 10, 64)
+				took, _ := r.ScanTime.Int64()
+				shift, slack = s.HTTP.Now-start, took+2
+			}
+			got = append(got, fullFindings(hr, sr.Sections["headerResponse"], shift, slack)...)
+			want = append(want, fullFindings(sr.Sections["headerResponse"], nil, 0, 0)...)
+			// the rating's HSTS warning, from the header and from the report's finding
+			headers.Facts(s, hopt)
+			got = append(got, fmt.Sprintf("fact HSTS %q", s.HSTS))
+			want = append(want, fmt.Sprintf("fact HSTS %q", oracle.FromScanResult(sr).HSTS))
+		}
 	}
 	diff := 0
 	for i := 0; i < len(got) || i < len(want); i++ {
@@ -103,6 +136,39 @@ func findings(fs []report.Finding) []string {
 		out = append(out, fmt.Sprintf("%s %s %s", f.ID, f.Severity, text))
 	}
 	return out
+}
+
+// fullFindings are findings as lines without shortening. The clock skew is measured at a different moment by
+// each tool: it prints like the other one's (like) when it is within 2 seconds of it (a Date of the moment),
+// or when the difference is the time between the two scans (shift, up to slack later: a fixed Date).
+func fullFindings(fs, like []report.Finding, shift, slack int64) []string {
+	var out []string
+	for i, f := range fs {
+		text := f.Finding
+		if f.ID == "HTTP_clock_skew" && i < len(like) && like[i].ID == f.ID {
+			if a, b, ok := skews(text, like[i].Finding); ok && (a-b <= 2 && b-a <= 2 || a-b+shift >= -2 && a-b+shift <= slack) {
+				text = like[i].Finding
+			}
+		}
+		// the server's current time differs between the two scans
+		if f.ID == "HTTP_headerTime" && i < len(like) && like[i].ID == f.ID {
+			if a, b, ok := skews(text, like[i].Finding); ok && a-b <= 3600 && b-a <= 3600 {
+				text = like[i].Finding
+			}
+		}
+		if f.CWE != "" {
+			text += " [" + f.CWE + "]"
+		}
+		out = append(out, fmt.Sprintf("%s %s %s", f.ID, f.Severity, text))
+	}
+	return out
+}
+
+func skews(a, b string) (int64, int64, bool) {
+	var x, y int64
+	_, e1 := fmt.Sscanf(strings.TrimPrefix(a, "+"), "%d", &x)
+	_, e2 := fmt.Sscanf(strings.TrimPrefix(b, "+"), "%d", &y)
+	return x, y, e1 == nil && e2 == nil && strings.Contains(a, "±") == strings.Contains(b, "±")
 }
 
 func at(l []string, i int) string {

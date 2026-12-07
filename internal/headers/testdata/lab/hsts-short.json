@@ -1,0 +1,117 @@
+{
+          "clientProblem1" : [
+                            {
+                                "id"           : "engine_problem",
+                                "severity"     : "WARN",
+                                "finding"      : "No engine or GOST support via engine with your /usr/bin/openssl"
+                           }
+          ],
+          "Invocation"  : "testssl.sh --quiet --warnings off --color 0 -h --jsonfile-pretty /out/h/hsts-short.json --ip 127.0.0.1 --nodns none --assume-http https://lab.test:44510/hsts-short",
+          "at"          : "orbstack:/usr/bin/openssl",
+          "version"     : "3.3dev ",
+          "openssl"     : "OpenSSL 3.5.9 from Wed Sep 30 07:09:33 2026",
+          "startTime"   : "1796634387",
+          "scanResult"  : [
+                            {
+                                "id"           : "DNS_HTTPS_rrecord",
+                                "severity"     : "INFO",
+                                "finding"      : "check skipped as instructed"
+                           },          {
+                    "targetHost"      : "lab.test",
+                    "ip"              : "127.0.0.1",
+                    "port"            : "44510",
+                    "rDNS"            : "(instructed to skip DNS queries)",
+                    "service"         : "HTTP",
+                    "pretest"           : [
+                            {
+                                "id"           : "pre_128cipher",
+                                "severity"     : "INFO",
+                                "finding"      : "No 128 cipher limit bug"
+                           }
+                    ],
+                    "protocols"         : [
+
+                    ],
+                    "grease"            : [
+
+                    ],
+                    "ciphers"           : [
+
+                    ],
+                    "serverPreferences" : [
+
+                    ],
+                    "fs"                : [
+
+                    ],
+                    "serverDefaults"    : [
+
+                    ],
+                    "headerResponse"    : [
+                            {
+                                "id"           : "HTTP_status_code",
+                                "severity"     : "INFO",
+                                "finding"      : "200 OK ('/hsts-short')"
+                           },{
+                                "id"           : "HTTP_clock_skew",
+                                "severity"     : "INFO",
+                                "finding"      : "0 seconds from localtime"
+                           },{
+                                "id"           : "HTTP_headerTime",
+                                "severity"     : "INFO",
+                                "finding"      : "1796634391"
+                           },{
+                                "id"           : "HSTS_time",
+                                "severity"     : "MEDIUM",
+                                "finding"      : "max-age too short. 0 days (=100 seconds) < 15552000 seconds"
+                           },{
+                                "id"           : "HSTS_subdomains",
+                                "severity"     : "INFO",
+                                "finding"      : "only for this domain"
+                           },{
+                                "id"           : "HSTS_preload",
+                                "severity"     : "OK",
+                                "finding"      : "domain IS marked for preloading"
+                           },{
+                                "id"           : "HPKP",
+                                "severity"     : "INFO",
+                                "finding"      : "No support for HTTP Public Key Pinning"
+                           },{
+                                "id"           : "banner_server",
+                                "severity"     : "INFO",
+                                "finding"      : "No Server banner line in header, interesting!"
+                           },{
+                                "id"           : "banner_application",
+                                "severity"     : "INFO",
+                                "finding"      : "No application banner found"
+                           },{
+                                "id"           : "cookie_count",
+                                "severity"     : "INFO",
+                                "finding"      : "0 at '/hsts-short'"
+                           },{
+                                "id"           : "security_headers",
+                                "severity"     : "MEDIUM",
+                                "finding"      : "--"
+                           },{
+                                "id"           : "banner_reverseproxy",
+                                "severity"     : "INFO",
+                                "cwe"          : "CWE-200",
+                                "finding"      : "--"
+                           }
+                    ],
+                    "vulnerabilities"   : [
+
+                    ],
+                    "cipherTests"       : [
+
+                    ],
+                    "browserSimulations": [
+
+                    ],
+                    "rating"            : [
+
+                    ]
+          }
+          ],
+                    "scanTime"  : 4
+}

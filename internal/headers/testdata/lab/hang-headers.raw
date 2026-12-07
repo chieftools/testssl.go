@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Server: slowpoke
+
+<html><body>hi</body></html>

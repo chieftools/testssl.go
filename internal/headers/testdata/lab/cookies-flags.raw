@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Set-Cookie: a=1; HttpOnly
+Set-Cookie: b=2; HttpOnly
+Set-Cookie: insecure_name=3; secure
+
+<html><body>hi</body></html>

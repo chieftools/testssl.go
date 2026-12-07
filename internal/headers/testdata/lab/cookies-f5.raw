@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Set-Cookie: BIGipServerpool_web=1677787402.36895.0000; path=/
+Set-Cookie: BIGipServerrd=rd5o00000000000000000000ffffc0000201o80; path=/
+Set-Cookie: BIGipServerv6=vi20010112000000000000000000000030.20480; path=/
+Set-Cookie: BIGipServerrd6=rd3o20010112000000000000000000000030o80; path=/
+Set-Cookie: BIGipServerenc=!AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; path=/
+Set-Cookie: plain=hello; Secure
+
+<html><body>hi</body></html>

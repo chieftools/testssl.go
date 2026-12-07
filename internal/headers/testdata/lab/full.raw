@@ -1,0 +1,25 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+Server: nginx/1.25.3 (Ubuntu)
+X-Powered-By: PHP/8.3.1
+Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+Content-Security-Policy: default-src 'self'; frame-ancestors 'none'
+X-Frame-Options: DENY
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=()
+Cache-Control: no-cache, private
+Pragma: no-cache
+Set-Cookie: a=1; Secure; HttpOnly
+Set-Cookie: b=2; path=/; secure
+Set-Cookie: c=3
+Via: 1.1 varnish
+X-Cache: HIT
+X-Varnish: 1234
+Age: 42
+Upgrade: h2,h2c
+Access-Control-Allow-Origin: *
+Cross-Origin-Opener-Policy: same-origin
+NEL: {"max_age":1}
+
+<html><body>hi</body></html>

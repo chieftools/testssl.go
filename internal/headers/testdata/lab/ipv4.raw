@@ -1,0 +1,11 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+X-Backend: 10.1.2.3
+Location: http://1.2.3.4/
+Content-Security-Policy: connect-src 127.0.0.1
+X-Pagespeed: 1.13.35.2
+Set-Cookie: __cf_bm=abc-1792422902.1469262-1.0.1.1; path=/
+X-Real: 999.1.1.1 and 192.168.0.1
+  X-Indented: \ 172.16.0.5 \
+
+<html><body>hi</body></html>

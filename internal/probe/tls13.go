@@ -359,7 +359,7 @@ func parseTicket(s *schedule, resMaster, m []byte) *Ticket {
 // compatibility unless one went before a second ClientHello, an empty Certificate if the server asked for
 // one, the Finished; then it reads session tickets until deadline and keeps the first lifetime s_client
 // prints (it prints none of 0).
-func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time) error {
+func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time, req []byte) error {
 	st := r.t13
 	s := st.sched
 	ck, err := s.trafficKeys(s.chs)
@@ -387,6 +387,39 @@ func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time) error {
 	fin := append([]byte{20, 0, 0, byte(len(vd))}, vd...)
 	out = append(out, ck.seal(0x16, fin)...)
 	resMaster := expandLabel(s.h, s.master(), "res master", s.sum(append(tr, fin...)), s.h().Size())
+	if req != nil {
+		// the request goes with the client's application keys, right after the Finished
+		cak, err := s.trafficKeys(expandLabel(s.h, s.master(), "c ap traffic", s.sum(st.transcript), s.h().Size()))
+		if err != nil {
+			return err
+		}
+		out = append(out, cak.seal(0x17, req)...)
+		if _, err := c.Write(out); err != nil {
+			return err
+		}
+		var hs []byte
+		r.App = readApp(c, deadline, func(hdr, body []byte) (byte, []byte, error) {
+			if hdr[0] != 0x17 {
+				return hdr[0], nil, nil // an alert in the clear, or a stray ChangeCipherSpec
+			}
+			return sk.open(hdr, body)
+		}, func(pt []byte) {
+			hs = append(hs, pt...)
+			for len(hs) >= 4 {
+				mlen := int(hs[1])<<16 | int(hs[2])<<8 | int(hs[3])
+				if len(hs) < 4+mlen {
+					return
+				}
+				if hs[0] == 4 { // NewSessionTicket
+					if t := parseTicket(s, resMaster, hs[4:4+mlen]); t != nil {
+						r.Tickets = append(r.Tickets, t)
+					}
+				}
+				hs = hs[4+mlen:]
+			}
+		})
+		return nil
+	}
 	if _, err := c.Write(out); err != nil {
 		return err
 	}

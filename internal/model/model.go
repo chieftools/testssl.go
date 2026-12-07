@@ -214,6 +214,10 @@ type Server struct {
 	// NoSNICert identifies the certificate the server sends without SNI, nil when that handshake failed.
 	NoSNICert *Identity
 
+	// HTTP is the answer to testssl.sh's HTTP request, nil when it wasn't made (no HTTP service, or a
+	// required client certificate).
+	HTTP *HTTPResponse
+
 	// HTTPHeaders: the HTTP response headers could be fetched. HTTPServer is the Server header line
 	// ("Server: nginx"), empty when there was none.
 	HTTPHeaders bool
@@ -255,3 +259,19 @@ func (s *Server) HasExtension(name string) bool {
 
 // Offers reports whether the server is known to offer the protocol.
 func (s *Server) Offers(p Protocol) bool { return s.Protocols[p] == Offered }
+
+// HTTPResponse is what s_client printed for testssl.sh's HTTP request (GET_REQ11): service_detection and
+// run_http_header send the same request, testssl.go once.
+type HTTPResponse struct {
+	// Path is the request's path (URL_PATH).
+	Path string
+	// Raw are the bytes the server sent, decrypted; empty when the handshake failed or nothing came.
+	Raw []byte
+	// Now is NOW_TIME, the local time (Unix seconds) the answer was complete. When the server didn't close
+	// the connection in time, testssl.sh killed s_client after Slept seconds and took Now from before that.
+	Now   int64
+	Slept int
+	// Chain are the certificates of that handshake, as sent: run_hpkp gets the intermediates from an
+	// `s_client -showcerts` with the same hello.
+	Chain [][]byte
+}

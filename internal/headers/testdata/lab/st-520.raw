@@ -1,0 +1,6 @@
+HTTP/1.1 520 <none>
+Date: {{NOW}}
+Server: cloudflare
+Set-Cookie: x=1
+
+<html><body>hi</body></html>

@@ -382,14 +382,13 @@ func (c *cert) sigAlgo() (sev, text string) {
 	return "DEBUG", c.sigOID.String()
 }
 
-// pqNames are certificate_info's names for EdDSA, ML-DSA and SLH-DSA, from the signature algorithm case
-// (2.16.840.1.101.3.4.3.25 is named SLH-DSA-SHAKE-256f there, like .31).
+// pqNames are certificate_info's names for EdDSA, ML-DSA and SLH-DSA, from the signature algorithm case.
 var pqNames = map[string]string{
 	"1.3.101.112": "Ed25519", "1.3.101.113": "Ed448",
 	"2.16.840.1.101.3.4.3.17": "ML-DSA-44", "2.16.840.1.101.3.4.3.18": "ML-DSA-65", "2.16.840.1.101.3.4.3.19": "ML-DSA-87",
 	"2.16.840.1.101.3.4.3.20": "SLH-DSA-SHA2-128s", "2.16.840.1.101.3.4.3.21": "SLH-DSA-SHA2-128f",
 	"2.16.840.1.101.3.4.3.22": "SLH-DSA-SHA2-192s", "2.16.840.1.101.3.4.3.23": "SLH-DSA-SHA2-192f",
-	"2.16.840.1.101.3.4.3.24": "SLH-DSA-SHA2-256s", "2.16.840.1.101.3.4.3.25": "SLH-DSA-SHAKE-256f",
+	"2.16.840.1.101.3.4.3.24": "SLH-DSA-SHA2-256s", "2.16.840.1.101.3.4.3.25": "SLH-DSA-SHA2-256f",
 	"2.16.840.1.101.3.4.3.26": "SLH-DSA-SHAKE-128s", "2.16.840.1.101.3.4.3.27": "SLH-DSA-SHAKE-128f",
 	"2.16.840.1.101.3.4.3.28": "SLH-DSA-SHAKE-192s", "2.16.840.1.101.3.4.3.29": "SLH-DSA-SHAKE-192f",
 	"2.16.840.1.101.3.4.3.30": "SLH-DSA-SHAKE-256s", "2.16.840.1.101.3.4.3.31": "SLH-DSA-SHAKE-256f",

@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Date: {{NOW}}
+X-Powered-By: PHP	/8.3
+X-Version: 1.2 "beta" back\slash
+Via: 1.1 \proxy\ "q"
+Server: abé
+
+<html>

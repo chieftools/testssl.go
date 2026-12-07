@@ -1,0 +1,6 @@
+HTTP/1.1 302 Found
+Date: Mon, 07 Dec 2026 08:55:36 GMT
+Location: https://lab.test/next
+Set-Cookie: s=1; Secure; HttpOnly
+
+<html><body>hi</body></html>

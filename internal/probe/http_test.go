@@ -1,0 +1,67 @@
+package probe
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chieftools/testssl.go/internal/model"
+)
+
+// TestHTTPGoServer sends testssl.sh's request over TLS 1.3 and over TLS 1.2 with each kind of record
+// protection, and reads the answer.
+func TestHTTPGoServer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		max   uint16
+		suite uint16
+	}{
+		{"TLS 1.3", tls.VersionTLS13, 0},
+		{"TLS 1.2 AES-GCM", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+		{"TLS 1.2 ChaCha20", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256},
+		{"TLS 1.2 AES-CBC", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA},
+		{"TLS 1.2 RSA key exchange", tls.VersionTLS12, tls.TLS_RSA_WITH_AES_256_GCM_SHA384},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got *http.Request
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+				w.Write([]byte("<html>" + strings.Repeat("x", 40000) + "</html>"))
+			}))
+			srv.TLS = &tls.Config{MaxVersion: tc.max}
+			if tc.suite != 0 {
+				srv.TLS.CipherSuites = []uint16{tc.suite}
+			}
+			srv.StartTLS()
+			defer srv.Close()
+			sc := &Scan{D: NewDialer(), Target: Target{Addr: srv.Listener.Addr().String(), SNI: "example.com"}}
+			s := &model.Server{}
+			before := time.Now().Unix()
+			if err := sc.HTTP(context.Background(), s, HTTPOptions{UserAgent: "CertChiefBot/1.0"}); err != nil {
+				t.Fatal(err)
+			}
+			resp := s.HTTP
+			if resp == nil || !bytes.HasPrefix(resp.Raw, []byte("HTTP/1.1 200 OK\r\n")) ||
+				!bytes.Contains(resp.Raw, []byte("\r\nStrict-Transport-Security: max-age=31536000\r\n")) ||
+				!bytes.HasSuffix(resp.Raw, []byte("</html>\r\n0\r\n\r\n")) {
+				t.Fatalf("answer %.200q", resp.Raw)
+			}
+			if resp.Slept != 0 || resp.Now < before || resp.Path != "/" {
+				t.Errorf("now %d slept %d path %q", resp.Now, resp.Slept, resp.Path)
+			}
+			if got == nil || got.Host != "example.com" || got.UserAgent() != "CertChiefBot/1.0" ||
+				got.Header.Get("Accept-Encoding") != "identity" || !got.Close {
+				t.Errorf("request %+v", got)
+			}
+			if sc.D.Conns() != 1 {
+				t.Errorf("%d connections", sc.D.Conns())
+			}
+		})
+	}
+}
