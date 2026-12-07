@@ -246,3 +246,22 @@ func TestWildcardMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestCertTypesAnon(t *testing.T) {
+	ca := testCA(t)
+	der := ca.Issue(t, leafTemplate(), testcert.ECKey(t))
+	c, err := parse(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc := func(code string) model.OfferedCipher { return model.OfferedCipher{Protocol: model.TLS10, Code: code} }
+	// ECDHE-ECDSA needs a signature; AECDH-AES256-SHA has no certificate; ECDH-ECDSA-AES256-SHA needs key agreement
+	s := &model.Server{Ciphers: []model.OfferedCipher{oc("c00a"), oc("c019")}}
+	if types := certTypes(s, c); !types["ECDSA"] || types["ECDH"] {
+		t.Errorf("ECDHE-ECDSA and AECDH: %v", types)
+	}
+	s.Ciphers = append(s.Ciphers, oc("c005"))
+	if types := certTypes(s, c); !types["ECDH"] {
+		t.Errorf("ECDH-ECDSA: %v", types)
+	}
+}

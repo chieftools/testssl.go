@@ -48,10 +48,11 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 			continue
 		}
 		switch {
-		case strings.HasPrefix(f.Finding, "offered"):
+		case strings.HasPrefix(f.Finding, "offered"), p == model.TLS13 && f.Finding == "unexpected results":
 			s.Protocols[p] = model.Offered
 		case strings.HasPrefix(f.Finding, "not offered"), strings.HasPrefix(f.Finding, "likely not offered"),
-			strings.HasPrefix(f.Finding, "connection failed rather than downgrading"):
+			strings.HasPrefix(f.Finding, "connection failed rather than downgrading"),
+			strings.HasPrefix(f.Finding, "TLSv1.1 is not offered"):
 			s.Protocols[p] = model.NotOffered
 		}
 		if p == model.TLS12 && s.Protocols[p] == model.NotOffered {
@@ -62,6 +63,8 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 			}
 		}
 	}
+
+	readProtocolAnswers(s, sr)
 
 	for _, f := range sr.Sections["serverPreferences"] {
 		m := cipherID.FindStringSubmatch(f.ID)
@@ -312,6 +315,110 @@ func readDHGroupTLS12(s *model.Server, sr *report.ScanResult) {
 		if g, ok := sr.Get("fs", "DH_groups"); ok {
 			if m := dhBits.FindStringSubmatch(g.Finding); m != nil && m[1] != "" {
 				s.DHGroupTLS12Bits, _ = strconv.Atoi(m[1])
+			}
+		}
+	}
+}
+
+var (
+	higherVersion  = regexp.MustCompile(`higher version number \((SSLv3|TLSv1\.\d)\)`)
+	downgradedTo   = regexp.MustCompile(`downgraded to (SSLv3|TLSv1\.\d) rather than`)
+	versionNumber  = regexp.MustCompile(`^server responded with version number ([0-9A-Fa-f]{2})\.([0-9A-Fa-f]{2})$`)
+	tls13Draft     = regexp.MustCompile(`draft (\d+)`)
+	alpnProtocols  = []string{"spdy/3.1", "http/1.1", "grpc-exp", "h2-fb", "spdy/1", "spdy/2", "spdy/3", "stun.turn", "stun.nat-discovery", "webrtc", "c-webrtc", "ftp"}
+	protocolOrder  = []model.Protocol{model.SSLv2, model.SSLv3, model.TLS10, model.TLS11, model.TLS12, model.TLS13}
+	protocolIDList = []string{"SSLv2", "SSLv3", "TLS1", "TLS1_1", "TLS1_2", "TLS1_3"}
+)
+
+func versionOf(name string) uint16 {
+	if name == "SSLv3" {
+		return 0x0300
+	}
+	return 0x0301 + uint16(name[len(name)-1]-'0')
+}
+
+// readProtocolAnswers reads what the protocols section says beyond offered or not: the version a server
+// downgraded to, the TLS 1.3 drafts, the SSLv2 cipher count, QUIC, NPN and ALPN.
+func readProtocolAnswers(s *model.Server, sr *report.ScanResult) {
+	s.DowngradedTo = map[model.Protocol]uint16{}
+	var latest uint16
+	for i, id := range protocolIDList {
+		p := protocolOrder[i]
+		f, ok := sr.Get("protocols", id)
+		if !ok {
+			continue
+		}
+		if s.Offers(p) {
+			if p != model.SSLv2 {
+				latest = [...]uint16{0, 0x0300, 0x0301, 0x0302, 0x0303, 0x0304}[p]
+			}
+			continue
+		}
+		t := f.Finding
+		var v uint16
+		switch {
+		case p == model.SSLv2:
+			if m := regexp.MustCompile(`^vulnerable with (\d+) ciphers$`).FindStringSubmatch(t); m != nil {
+				s.Protocols[p] = model.Offered
+			}
+			if t == "offered, no cipher" {
+				s.Protocols[p] = model.Offered
+			}
+			continue
+		case t == "not offered, and downgraded to SSL", strings.HasSuffix(t, "downgraded to SSLv3 rather than TLSv1.0"):
+			v = 0x0300
+		case strings.Contains(t, "downgraded to a weaker protocol"), strings.Contains(t, "downgraded to weaker protocol"):
+			v = latest
+		case higherVersion.MatchString(t):
+			v = versionOf(higherVersion.FindStringSubmatch(t)[1])
+		case downgradedTo.MatchString(t):
+			v = versionOf(downgradedTo.FindStringSubmatch(t)[1])
+		case versionNumber.MatchString(t):
+			m := versionNumber.FindStringSubmatch(t)
+			hi, _ := strconv.ParseUint(m[1], 16, 8)
+			lo, _ := strconv.ParseUint(m[2], 16, 8)
+			v = uint16(hi)<<8 | uint16(lo)
+		}
+		if v != 0 {
+			s.DowngradedTo[p] = v
+		}
+	}
+	if f, ok := sr.Get("protocols", "TLS1_3"); ok && strings.HasPrefix(f.Finding, "offered with ") {
+		for _, m := range tls13Draft.FindAllStringSubmatch(f.Finding, -1) {
+			n, _ := strconv.Atoi(m[1])
+			s.TLS13Versions = append(s.TLS13Versions, 0x7f00|uint16(n))
+		}
+		if strings.HasSuffix(f.Finding, "final") {
+			s.TLS13Versions = append(s.TLS13Versions, 0x0304)
+		}
+	}
+	if f, ok := sr.Get("protocols", "QUIC"); ok {
+		switch {
+		case strings.HasPrefix(f.Finding, "offered"):
+			s.QUIC = model.QUICOffered
+		case strings.Contains(f.Finding, "UDP connection succeeded"):
+			s.QUIC = model.QUICFailed
+		case f.Finding == "not offered":
+			s.QUIC = model.QUICTimeout
+		}
+	}
+	if f, ok := sr.Get("protocols", "NPN"); ok {
+		switch {
+		case strings.HasPrefix(f.Finding, "offered with "):
+			s.NPN = strings.TrimSuffix(strings.TrimPrefix(f.Finding, "offered with "), " (advertised)")
+		case strings.HasPrefix(f.Finding, "please check manually"):
+			s.NPN = "?"
+		}
+	}
+	if _, ok := sr.Get("protocols", "ALPN_HTTP2"); ok {
+		s.ALPN = append(s.ALPN, "h2")
+	}
+	if f, ok := sr.Get("protocols", "ALPN"); ok && f.Finding != "not offered" {
+		rest := f.Finding
+		for _, p := range alpnProtocols {
+			if strings.HasPrefix(rest, p) {
+				s.ALPN = append(s.ALPN, p)
+				rest = rest[len(p):]
 			}
 		}
 	}

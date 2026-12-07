@@ -103,7 +103,9 @@ type OpenSSLHello struct {
 	SigAlgs []uint16
 	// Status: -status, an OCSP status_request.
 	Status bool
-	SNI    string
+	// ALPN: -alpn, the protocols offered with ALPN.
+	ALPN []string
+	SNI  string
 	// Decrypt: read a TLS 1.3 handshake up to the server's Finished, for the certificates s_client prints.
 	Decrypt bool
 	// Complete: finish a TLS 1.3 handshake as s_client does and wait for a session ticket as testssl.sh
@@ -287,6 +289,9 @@ func (h OpenSSLHello) Record() []byte {
 	if h.Status {
 		exts = append(exts, extension(0x0005, []byte{1, 0, 0, 0, 0})...)
 	}
+	if h.ALPN != nil {
+		exts = append(exts, alpnList(h.ALPN)...)
+	}
 	exts = append(exts, extension(0x0016, nil)...) // encrypt_then_mac
 	exts = append(exts, extension(0x0017, nil)...) // extended_master_secret
 	switch {
@@ -414,6 +419,9 @@ func (h OpenSSLHello) record102() []byte {
 			exts = append(exts, extension(0x0005, []byte{1, 0, 0, 0, 0})...)
 		}
 		exts = append(exts, extension(0x000f, []byte{0x01})...) // heartbeat, peer allowed to send
+		if h.ALPN != nil {
+			exts = append(exts, alpnList(h.ALPN)...)
+		}
 	}
 
 	body := append([]byte{0x03, max}, helloRandom...)
@@ -433,4 +441,13 @@ func (h OpenSSLHello) record102() []byte {
 		rv = 0x00
 	}
 	return append([]byte{0x16, 0x03, rv, byte(len(msg) >> 8), byte(len(msg))}, msg...)
+}
+
+// alpnList is an ALPN extension offering the protocols.
+func alpnList(protos []string) []byte {
+	var list []byte
+	for _, p := range protos {
+		list = append(append(list, byte(len(p))), p...)
+	}
+	return extension(0x0010, append(u16(len(list)), list...))
 }

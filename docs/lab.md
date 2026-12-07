@@ -295,6 +295,66 @@ Not done yet: the request on servers with only TLS 1.0 or 1.1, or with a TLS 1.2
 `internal/probe/tls12.go` implements (`probe.ErrHTTPUnsupported`). testssl.go also assumes that testssl.sh's
 repeat of the request gets the same answer; on a server that answers differently each time, they can differ.
 
+## Protocol answers, NPN, ALPN and QUIC (run_protocols, determine_sizelimitbug, run_npn, run_alpn)
+
+`Scan.Protocols` measures what the protocols section reports beyond the protocols and suites `Ciphers`
+found, and `Scan.QUIC` the QUIC line:
+
+- **The pretest**: determine_sizelimitbug's TLS 1.2 hello with 129 suites (11 not in `TLS12_CIPHER`, then
+  `TLS12_CIPHER`), when TLS 1.2 is offered. Its reply also gives the NPN protocols.
+- **Downgrade answers**: for each protocol the server doesn't offer, run_protocols' own hello for it
+  (`TLS_CIPHER` for SSLv3 to TLS 1.1, `TLS12_CIPHER` for TLS 1.2, the TLS 1.3 suites with
+  `TLS12_CIPHER_OFFERED` and the renegotiation SCSV for TLS 1.3). A ServerHello of another version makes
+  the "downgraded" findings, an alert or a close the "not offered" ones.
+- **TLS 1.3 drafts**: run_protocols' two loops, offering only versions not found yet: drafts 18 to 22 with
+  the key shares in extension 40, then drafts 23 to 28 (and the final version if it's missing) in extension
+  51. On a server without drafts that's two hellos.
+- **NPN**: run_npn asks `s_client -nextprotoneg` (with `-no_tls1_3` on 3.5.9), but the list a server
+  advertises doesn't depend on the client, so the pretest's ServerHello gives it. Only without the pretest
+  (no TLS 1.2) does testssl.go send run_npn's socket fallback, `tls_sockets "03" "$TLS12_CIPHER" "all"`.
+- **ALPN**: run_alpn makes one s_client handshake for each of 13 protocols and keeps those the server
+  selects. testssl.go offers all that are left in the same s_client hello until the server selects none:
+  one handshake per protocol the server has, plus one. A server selects one of its protocols whenever the
+  lists share one, so the set is the same.
+- **QUIC** (HTTP only): sub_quic runs `s_client -quic -alpn h3` for 3 seconds. testssl.go makes the same
+  handshake with quic-go over a connected UDP socket: a certificate is "offered", the server ending the
+  connection (a CONNECTION_CLOSE) is LOW "not offered (but UDP connection succeeded)" (upstream tests
+  `[[ "$has_https_rr_h3" ]]`, which is always true, so the HTTPS RR text is always added), and 3 seconds
+  without either is "not offered". A closed port gives "not offered" too: OpenSSL's QUIC client ignores the
+  ICMP port unreachable and waits, and so does testssl.go.
+
+The lab is `protolab.sh` in the scratch directory, with `protosrv` (crypto/tls and quic-go servers, and a
+proxy that closes on a ClientHello with more than 128 suites):
+
+| Server | testssl.sh and testssl.go |
+|---|---|
+| s_server, NPN `h2,http/1.1`, ALPN `h2,http/1.1,grpc-exp`, QUIC server on the UDP port | NPN "offered with h2, http/1.1 (advertised)", `ALPN_HTTP2` h2, ALPN "http/1.1grpc-exp", QUIC OK "offered" |
+| s_server up to TLS 1.1, NPN `spdy/3,http/1.1`, a QUIC server with ALPN h3-29 only | TLS1_2 MEDIUM and TLS1_3 INFO "downgraded", NPN "offered with spdy/3, http/1.1 (advertised)", ALPN "not offered", QUIC LOW "not offered (but UDP connection succeeded)…" |
+| crypto/tls, ALPN `http/1.1,spdy/3.1,h2` (no NPN), no QUIC | NPN "not offered", ALPN "spdy/3.1http/1.1" (three found in four handshakes, from the TLS 1.3 encrypted extensions with 3.5.9), QUIC "not offered" |
+| the first behind the 128-suite proxy | MEDIUM "128 cipher limit bug" (testssl.go's pretest; see below) |
+| s_server TLS 1.0 only | TLS1_1 CRITICAL "TLSv1.1 is not offered, and downgraded to a weaker protocol", TLS1_2 and TLS1_3 "downgraded" |
+
+The pretest, protocols and serverPreferences sections are identical on these and on the eighteen labs,
+with 1.0.2-bad and 3.5.9, and so are testssl.go's hellos for them: hellolog's captures match testssl.sh's
+hello for hello, ignoring the random values, key shares, padding and the ALPN list. On a server without
+TLS 1.0 and 1.1 and with three ALPN protocols testssl.go makes 10 connections here, testssl.sh 18 (13 of them
+ALPN), plus QUIC's one each.
+
+Docker Desktop's host network doesn't carry the containers' UDP to the Mac's 127.0.0.1, so testssl.sh in
+the image says "not offered or timed out" for every QUIC server here. The QUIC rows come from testssl.sh run
+natively with OpenSSL 3.5.9 (`--openssl`), which gives all three outcomes.
+
+Two gaps showed up besides:
+
+- **Servers with the 128-suite limit**: testssl.go detects it, but `Ciphers` starts with hellos of more than
+  128 suites, so behind the proxy it misses TLS 1.2 and reports a TLS 1.3-only server, where testssl.sh
+  (whose detection uses `TLS12_CIPHER`, 118 suites) finds TLS 1.2 and adapts several tests. No server of the
+  corpus has the limit (old Cisco ASA and ACE had it); it's in docs/PLAN.md.
+- **TLS 1.0 and 1.1-only servers**: testssl.go doesn't complete a TLS 1.0 or 1.1 handshake yet, so the
+  resumption, HTTP and later findings differ there. These labs also showed `cert_keyUsage` counting
+  anonymous suites (AECDH) as key agreement with the certificate, a HIGH finding testssl.sh doesn't make; its
+  certificate handshakes offer only `aRSA:eRSA:aDSS:aDH:aECDH:aECDSA`. Fixed.
+
 ## Vulnerability probes (run_vulnerabilities)
 
 `vulns.Needs` says which checks of a server need a connection; `Scan.Vulns` makes them
@@ -327,6 +387,7 @@ unexpected_message.
 | node.js, or a close at the third | "not vulnerable, mitigated" (disconnect after 4/10, 3/10) |
 | stops answering, HTTP / not HTTP | "not vulnerable, mitigated" after 33 s / "likely not vulnerable (timed out)" after 6 s |
 | not HTTP, closes at the second | MEDIUM "VULNERABLE, potential DoS threat" (two `RENEGOTIATING` lines count as success) |
+| HTTP, closes right after the first handshake (an s_server reading EOF on its standard input) | "not vulnerable, mitigated" (disconnect after 0/10): s_client prints `closed` before the first `R` |
 
 All twelve servers give the same verdicts with both builds. testssl.sh's own result races its loop against
 s_client: with 24 emulated amd64 containers at once, or even two, the same servers came out as "mitigated

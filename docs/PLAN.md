@@ -64,9 +64,10 @@ These are estimates, to be replaced by measurements once the probe engine exists
 | Protocols, ciphers and order | ~50–170 | ~18–140 | measured in the lab (docs/lab.md): one handshake per suite found, two rejected hellos per protocol, and the protocols come from the same hellos; one or two hellos for the order. A server with the corpus median of 6 suites needs about 18 |
 | Groups and signature algorithms | ~30–100 | ~15–40 | measured in the lab: the same tests as testssl.sh's run_fs with as many connections, minus run_fs's second enumeration of the forward secret ciphers |
 | Certificates, resumption, no-SNI, HTTP | ~25 | ~9–26 | measured in the lab: certificates take the same handshakes as testssl.sh (7–14), minus its SSLv3 retries; the other server defaults (extensions, ticket, resumption, early data, compression, client auth, TLS time) 1–8 more, as most facts come from handshakes made anyway. The HTTP request takes 1 connection where testssl.sh takes 3 (service detection, then run_http_header's background and foreground request) and a 4th for HPKP's chain |
+| Protocol answers, drafts, pretest, NPN, ALPN, QUIC | ~20 | ~8–11 | measured in the lab: run_protocols' hellos for the protocols not offered and its two TLS 1.3 draft hellos, as testssl.sh; NPN from the pretest's reply where testssl.sh asks s_client again; ALPN by elimination, one handshake per protocol the server selects and one more, where testssl.sh makes 13 |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Both renegotiation checks share one connection, where testssl.sh makes two |
 | Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
-| **Total** | **~235** | **~45–75** | |
+| **Total** | **~235** | **~55–85** | |
 
 ## Client simulation
 
@@ -173,7 +174,8 @@ Each is ported faithfully, with a comment where it lives:
 
 - run_renego, client-initiated renegotiation:
   - Without HTTP, two `RENEGOTIATING` lines mean "VULNERABLE", even when the server closed on the second.
-  - A first handshake that fails is "not vulnerable, mitigated" (disconnect after 0/10) for HTTP.
+  - A first handshake that fails is "not vulnerable, mitigated" (disconnect after 0/10) for HTTP, and so is
+    a server that closes before the first `R`.
   - The verdict comes from a shell loop racing s_client; a loaded machine gets timeouts and wrong counts.
     testssl.go follows the unloaded outcome (docs/lab.md).
 
@@ -186,6 +188,18 @@ Each is ported faithfully, with a comment where it lives:
   alerts 0x2a and 0x2f look the same. With the default `ROBOT_TIMEOUT=1` its timeout adjustment (elapsed
   time below -1 s) and its rerun with 8 seconds can't happen. Tests 1 to 3 answering alike makes a strong
   oracle "weakly vulnerable".
+
+- run_protocols:
+  - TLS 1.1 downgraded is CRITICAL "TLSv1.1 is not offered, and downgraded to a weaker protocol", the only
+    finding of the section that starts with the protocol's name.
+  - Its TLS 1.3 draft loops ask again for as long as the server answers; one that picks a version it wasn't
+    offered would make them repeat for ever. testssl.go stops there.
+- sub_quic tests `[[ "$has_https_rr_h3" ]]`, which is true for "false", so a QUIC handshake ending without a
+  certificate is always LOW "… but contradicts HTTPS DNS RR entry". OpenSSL's QUIC client ignores ICMP port
+  unreachable, so a closed UDP port takes the full 3 seconds and is "not offered".
+- run_alpn keeps a protocol when the s_client output ends with it (`== *"$proto"`).
+- The serverPreferences cipher_order texts changed in 78ecf53b ("NOT a server cipher order configured");
+  older reports are upgraded by `oracle.Upgrade`.
 
 - run_winshock's look past http.sys greps the body curl saved from port 80 for `^Server:`, not the headers,
   so it all but always says "not vulnerable". Its CRITICAL findings have two spaces before "- check
@@ -214,7 +228,12 @@ Each is ported faithfully, with a comment where it lives:
    testssl.sh runs with (production's 1.0.2-bad and 3.5.9, `internal/ossl`), identical on the eighteen labs
    with each. Next: the vulnerability probes (done: heartbleed, CCS, CRIME, BREACH, fallback, opossum,
    LOGJAM's own handshake, both renegotiation checks in one connection, ticketbleed, ROBOT, winshock's
-   request to port 80).
+   request to port 80). The pretest, protocols (with NPN, ALPN and QUIC) and serverPreferences sections are
+   derived from the model (100% of the corpus) and measured (`Scan.Protocols`, `Scan.QUIC`), identical on
+   the eighteen labs and five more for downgrades, NPN, ALPN, QUIC and the 128-suite limit, with each build.
+   Known gaps: servers with the 128-suite limit (`Ciphers` starts with longer hellos and misses TLS 1.2
+   there; no server of the corpus has the limit), and TLS 1.0 and 1.1 handshakes, which aren't completed
+   yet.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

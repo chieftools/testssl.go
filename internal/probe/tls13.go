@@ -243,6 +243,7 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 			case 8: // EncryptedExtensions
 				if len(msg) >= 2 {
 					r.EncryptedExtensions = parseExtensionTypes(msg[2:])
+					r.eeALPN = extensionData(msg[2:], 0x0010)
 				}
 			case 11:
 				r.tls13Certificate(msg)
@@ -495,6 +496,21 @@ func parseExtensionTypes(b []byte) []uint16 {
 		b = b[4+n:]
 	}
 	return out
+}
+
+// extensionData is the body of the extension of type t in an extension list, nil if it isn't there.
+func extensionData(b []byte, t uint16) []byte {
+	for len(b) >= 4 {
+		n := int(binary.BigEndian.Uint16(b[2:]))
+		if len(b) < 4+n {
+			break
+		}
+		if binary.BigEndian.Uint16(b) == t {
+			return b[4 : 4+n]
+		}
+		b = b[4+n:]
+	}
+	return nil
 }
 
 // inflateCertificate is the Certificate message of a zlib CompressedCertificate (RFC 8879), which

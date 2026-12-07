@@ -36,6 +36,11 @@ func (d *Dialer) Conns() int {
 }
 
 func (d *Dialer) dial(ctx context.Context, addr string) (net.Conn, error) {
+	return d.dialNetwork(ctx, "tcp", addr)
+}
+
+// dialNetwork opens a connection of the network ("tcp", "udp"), counted and paced like all.
+func (d *Dialer) dialNetwork(ctx context.Context, network, addr string) (net.Conn, error) {
 	d.mu.Lock()
 	now := time.Now()
 	wait := d.next.Sub(now)
@@ -56,7 +61,7 @@ func (d *Dialer) dial(ctx context.Context, addr string) (net.Conn, error) {
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: d.Timeout}).DialContext
 	}
-	return dial(ctx, "tcp", addr)
+	return dial(ctx, network, addr)
 }
 
 // ErrUnreachable means no reply could be had from the server, retries included.

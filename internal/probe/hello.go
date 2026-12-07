@@ -39,6 +39,9 @@ type Hello struct {
 	Compression bool
 	// SNI is the server name; empty sends no server_name extension.
 	SNI string
+	// KeyShareExt is testssl.sh's KEY_SHARE_EXTN_NR, the extension type of the key shares: 0x0033, or 0x0028
+	// as TLS 1.3 drafts up to 22 had it. 0 means 0x0033.
+	KeyShareExt uint16
 	// Build is testssl.sh's OpenSSL, which decides the groups of a hello whose reply is decrypted (it
 	// derives the key); Scan.send sets the scan's.
 	Build *ossl.Build
@@ -251,7 +254,11 @@ func (h Hello) Record() []byte {
 				skip[0x1d], skip[0x1e] = !b.X25519, !b.X448
 			}
 			if ks := keySharesSkip(keyShareGroups, skip); ks != nil {
-				add(0x0033, ks)
+				if h.KeyShareExt != 0 {
+					add(h.KeyShareExt, ks)
+				} else {
+					add(0x0033, ks)
+				}
 			}
 		}
 		if ecc || v > VersionTLS12 {

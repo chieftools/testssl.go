@@ -73,6 +73,10 @@ type Reply struct {
 	// CertCompression is the algorithm of a TLS 1.3 CompressedCertificate (RFC 8879), 0 for none.
 	CertCompression uint16
 
+	// Draft is the TLS 1.3 draft version (0x7f12 to 0x7f1c) of the ServerHello, 0 for none.
+	Draft uint16
+
+	eeALPN     []byte   // the ALPN extension of a decrypted EncryptedExtensions
 	raw        [][]byte // the handshake messages received, header included
 	psk        []byte   // the PSK a resumption hello offered
 	zlib       bool     // a zlib CompressedCertificate is read (testssl.sh's own hello, an OpenSSL with zlib)
@@ -249,9 +253,14 @@ func (r *Reply) serverHello(m []byte) error {
 			exts = exts[4+n:]
 		}
 	}
+	if version>>8 == 0x7f {
+		r.Draft = version // drafts up to 21 put theirs in the version field
+		version = 0x0304
+	}
 	if sv, ok := r.extData[0x002b]; ok && len(sv) == 2 {
 		version = binary.BigEndian.Uint16(sv)
 		if version>>8 == 0x7f {
+			r.Draft = version
 			version = 0x0304 // a draft
 		}
 	}
@@ -404,4 +413,33 @@ func readApp(c net.Conn, deadline time.Time, open func(hdr, body []byte) (byte, 
 		app.End = deadline
 	}
 	return app
+}
+
+// ALPN is the protocol the server selected with ALPN, in the ServerHello or a decrypted TLS 1.3
+// EncryptedExtensions; "" for none.
+func (r *Reply) ALPN() string {
+	b := r.extData[0x0010]
+	if b == nil {
+		b = r.eeALPN
+	}
+	// protocol_name_list with a single name
+	if len(b) < 3 || int(b[2]) > len(b)-3 {
+		return ""
+	}
+	return string(b[3 : 3+int(b[2])])
+}
+
+// NPN are the protocols the server advertised in a next_protocol_negotiation extension of its ServerHello,
+// nil without one.
+func (r *Reply) NPN() []string {
+	b, ok := r.extData[0x3374]
+	if !ok {
+		return nil
+	}
+	out := []string{}
+	for len(b) > 0 && int(b[0]) < len(b) {
+		out = append(out, string(b[1:1+int(b[0])]))
+		b = b[1+int(b[0]):]
+	}
+	return out
 }

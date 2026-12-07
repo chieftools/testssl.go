@@ -26,6 +26,8 @@ compares only reports from after the last upstream change that matters here (e86
 | Forward secrecy (`-section fs`) | 2,197 of 2,379 (92.35%) | 1,053 of 1,059 (99.43%) |
 | Server defaults (`-section serverdefaults`) | 1,059 of 2,379 (44.5%), 2,364 (99.37%) without two older-version changes | 1,055 of 1,059 (99.62%) |
 | Vulnerabilities section (`-section vulns`) | 2,369 of 2,379 (99.58%) | 1,057 of 1,059 (99.81%) |
+| Pretest and protocols, NPN, ALPN and QUIC included (`-section protocols`) | 2,379 of 2,379 (100%) | 1,059 of 1,059 (100%) |
+| Server preferences (`-section preferences`) | 2,379 of 2,379 (100%), with the wording change of 78ecf53b upgraded | 1,059 of 1,059 (100%) |
 | Client simulations, per client (`-section clientsim`) | 76,637 of 78,507 (97.6%) | |
 
 Of the 4 rating differences, 3 are TLS 1.3 grade warnings or protocol scores caused by a failed probe in

@@ -1,6 +1,7 @@
 // Command probecheck scans a lab server with the probe engine and compares the result with a testssl.sh
 // report of the same server: the model rebuilt from it (protocols, cipher suites per protocol in order,
-// their key exchange, the cipher order), the fs section, serverDefaults, the service and headerResponse.
+// their key exchange, the cipher order), the pretest, protocols (NPN, ALPN and QUIC included) and
+// serverPreferences sections, the fs section, serverDefaults, the service and headerResponse.
 // Only for servers you run yourself.
 package main
 
@@ -21,7 +22,9 @@ import (
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/oracle"
 	"github.com/chieftools/testssl.go/internal/ossl"
+	"github.com/chieftools/testssl.go/internal/preferences"
 	"github.com/chieftools/testssl.go/internal/probe"
+	"github.com/chieftools/testssl.go/internal/protocols"
 	"github.com/chieftools/testssl.go/internal/report"
 	"github.com/chieftools/testssl.go/internal/serverdefaults"
 	"github.com/chieftools/testssl.go/internal/vulns"
@@ -49,6 +52,11 @@ func main() {
 		log.Fatal(err)
 	}
 	cipherConns := d.Conns()
+	if err := sc.Protocols(context.Background(), s); err != nil {
+		log.Fatal(err)
+	}
+	protoConns := d.Conns() - cipherConns
+	cipherConns = d.Conns()
 	if err := sc.FS(context.Background(), s); err != nil {
 		log.Fatal(err)
 	}
@@ -69,6 +77,12 @@ func main() {
 	}
 	hopt := headers.Options{AssumeHTTP: true}
 	headers.Facts(s, hopt)
+	_, s.Service = headers.ServiceFinding(s, hopt)
+	quicConns := d.Conns()
+	if err := sc.QUIC(context.Background(), s); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("protocols: %d connections (pretest, downgrades, TLS 1.3 drafts, NPN, ALPN), QUIC %d\n", protoConns, d.Conns()-quicConns)
 	vulnStart := d.Conns()
 	skipVulns := map[string]bool{} // the probes not supported yet, left out of the comparison
 	if err := sc.Vulns(context.Background(), s, probe.HTTPOptions{Path: *path, Host: *sni, UserAgent: *ua}); errors.Is(err, probe.ErrProbeUnsupported) {
@@ -93,10 +107,17 @@ func main() {
 		log.Fatal(err)
 	}
 	sr := &r.Results[0]
+	oracle.Upgrade(sr)
 	// compare the sections the report has: protocols and server preferences (-p -P), forward secrecy (-f)
 	var got, want []string
 	if len(sr.Sections["protocols"]) > 0 {
 		got, want = describe(s), describe(oracle.FromScanResult(sr))
+		got = append(got, fullFindings(append(protocols.Pretest(s), protocols.Findings(s)...), nil, 0, 0)...)
+		want = append(want, fullFindings(append(append([]report.Finding{}, sr.Sections["pretest"]...), sr.Sections["protocols"]...), nil, 0, 0)...)
+	}
+	if len(sr.Sections["serverPreferences"]) > 0 {
+		got = append(got, fullFindings(preferences.Findings(s), nil, 0, 0)...)
+		want = append(want, fullFindings(sr.Sections["serverPreferences"], nil, 0, 0)...)
 	}
 	if len(sr.Sections["fs"]) > 0 {
 		got = append(got, findings(fs.Findings(s))...)

@@ -374,6 +374,9 @@ func certTypes(s *model.Server, c *cert) map[string]bool {
 		}
 		rfc := ci.RFC
 		switch {
+		case strings.Contains(rfc, "_anon_"):
+			// no certificate: testssl.sh's handshakes for the certificates offer aRSA:eRSA:aDSS:aDH:aECDH:aECDSA,
+			// where aDH and aECDH are the fixed (EC)DH suites
 		case oc.Protocol == model.TLS13:
 			switch algo {
 			case "RSA":
@@ -393,6 +396,8 @@ func certTypes(s *model.Server, c *cert) map[string]bool {
 			types["ECDSA"] = true
 		case algo == "EC" && strings.HasPrefix(rfc, "TLS_ECDH_"):
 			types["ECDH"] = true
+		case algo == "DH" && strings.HasPrefix(rfc, "TLS_DH_"):
+			types["DH"] = true
 		}
 	}
 	return types

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"time"
@@ -153,7 +154,9 @@ func (h renegoHello) complete12(c net.Conn, r *Reply, ch []byte) {
 			out.outcome = renegoTimedOut
 			return
 		}
-		time.Sleep(h.wait)
+		if closedWhileWaiting(c, h.wait, deadline) {
+			return // s_client printed "closed" and ended before it read the "R"
+		}
 		out.started++
 		next, ok := h.renegotiate(c, f, ch)
 		if !ok {
@@ -166,6 +169,29 @@ func (h renegoHello) complete12(c net.Conn, r *Reply, ch []byte) {
 	}
 	out.outcome = renegoCompleted
 	c.Write(f.w.seal(0x15, []byte{1, 0})) // s_client's shutdown at the end of its input
+}
+
+// closedWhileWaiting waits as testssl.sh does before each "R" and reports whether the server ended the
+// connection meanwhile: an alert (close_notify included), EOF or a reset. Application data, which s_client
+// would print, doesn't end it.
+func closedWhileWaiting(c net.Conn, wait time.Duration, deadline time.Time) bool {
+	until := time.Now().Add(wait)
+	defer c.SetReadDeadline(deadline)
+	hdr := make([]byte, 5)
+	for {
+		c.SetReadDeadline(until)
+		if _, err := io.ReadFull(c, hdr); err != nil {
+			var ne net.Error
+			return !(errors.As(err, &ne) && ne.Timeout())
+		}
+		if hdr[0] == 0x15 {
+			return true
+		}
+		c.SetReadDeadline(deadline)
+		if _, err := io.CopyN(io.Discard, c, int64(binary.BigEndian.Uint16(hdr[3:]))); err != nil {
+			return true
+		}
+	}
 }
 
 // renegotiate makes one renegotiation on the connection that f protects; ok is false when the server

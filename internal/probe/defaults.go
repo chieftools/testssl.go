@@ -28,6 +28,7 @@ var (
 	tls12Ciphers2nd    []uint16 // TLS12_CIPHER_2ND_TRY
 	tls12Ciphers3rd    []uint16 // TLS12_CIPHER_3RD_TRY
 	tlsCiphers         []uint16 // TLS_CIPHER, for SSLv3 to TLS 1.1
+	tls13Ciphers       []uint16 // TLS13_CIPHER
 	alpnProtos         = strings.Fields("h2 spdy/3.1 http/1.1 grpc-exp h2-fb spdy/1 spdy/2 spdy/3 stun.turn stun.nat-discovery webrtc c-webrtc ftp")
 	earlyDataGETFormat = "GET / HTTP/1.1\r\nHost: %s\r\nEarly-Data: 1\r\nConnection: close\r\n\r\n"
 )
@@ -53,17 +54,12 @@ func tlsDataLists() {
 		tls12Ciphers2nd = list("TLS12_CIPHER_2ND_TRY")
 		tls12Ciphers3rd = list("TLS12_CIPHER_3RD_TRY")
 		tlsCiphers = list("TLS_CIPHER")
+		tls13Ciphers = list("TLS13_CIPHER")
 	})
 }
 
 // alpnExtension is determine_tls_extensions' ALPN extension with ALPN_PROTOs.
-func alpnExtension() []byte {
-	var list []byte
-	for _, p := range alpnProtos {
-		list = append(append(list, byte(len(p))), p...)
-	}
-	return extension(0x0010, append(u16(len(list)), list...))
-}
+func alpnExtension() []byte { return alpnList(alpnProtos) }
 
 // has reports whether TLS_EXTENSIONS has the extension, by name.
 func (l extList) has(name string) bool {

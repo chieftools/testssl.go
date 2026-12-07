@@ -22,6 +22,8 @@ import (
 	"github.com/chieftools/testssl.go/internal/clientsim"
 	"github.com/chieftools/testssl.go/internal/fs"
 	"github.com/chieftools/testssl.go/internal/oracle"
+	"github.com/chieftools/testssl.go/internal/preferences"
+	"github.com/chieftools/testssl.go/internal/protocols"
 	"github.com/chieftools/testssl.go/internal/rating"
 	"github.com/chieftools/testssl.go/internal/report"
 	"github.com/chieftools/testssl.go/internal/serverdefaults"
@@ -32,11 +34,11 @@ func main() {
 	dir := flag.String("dir", "", "directory with testssl.sh JSON reports (*.json, may be gzipped)")
 	version := flag.String("version", "3.3dev", "only reports of this testssl.sh version")
 	since := flag.String("since", "", "only reports started at or after this date (2006-01-02), to leave out reports of an older 3.3dev")
-	section := flag.String("section", "rating", "section to check (rating, ciphers, fs, serverdefaults, clientsim, vulns)")
+	section := flag.String("section", "rating", "section to check (rating, ciphers, fs, serverdefaults, clientsim, vulns, protocols, preferences)")
 	examples := flag.Int("examples", 3, "examples to show per mismatching ID")
 	groups := flag.String("groups", "keyshare", "clientsim: how servers pick the group (keyshare, supported)")
 	flag.Parse()
-	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "fs" && *section != "serverdefaults" && *section != "clientsim" && *section != "vulns") {
+	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "fs" && *section != "serverdefaults" && *section != "clientsim" && *section != "vulns" && *section != "protocols" && *section != "preferences") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -121,6 +123,25 @@ func main() {
 					if len(shown["(order)"]) < *examples {
 						shown["(order)"] = append(shown["(order)"], fmt.Sprintf("%s %s: got %s", filepath.Base(file), sr.IP, ids(got)))
 					}
+				}
+			} else if *section == "protocols" {
+				// the pretest and the protocols section, NPN, ALPN and QUIC included
+				want = append(append([]report.Finding{}, sr.Sections["pretest"]...), sr.Sections["protocols"]...)
+				if len(sr.Sections["protocols"]) == 0 {
+					continue
+				}
+				got = append(protocols.Pretest(m), protocols.Findings(m)...)
+				if ids(want) != ids(got) {
+					mismatch["(order)"]++
+				}
+			} else if *section == "preferences" {
+				want = sr.Sections["serverPreferences"]
+				if len(want) == 0 {
+					continue
+				}
+				got = preferences.Findings(m)
+				if ids(want) != ids(got) {
+					mismatch["(order)"]++
 				}
 			} else if *section == "ciphers" {
 				want = sr.Sections["ciphers"]

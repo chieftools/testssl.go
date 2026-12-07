@@ -51,6 +51,19 @@ const (
 	NotOffered
 )
 
+// QUICResult is how testssl.sh's QUIC handshake (s_client -quic -alpn h3) went.
+type QUICResult int
+
+const (
+	QUICUnknown QUICResult = iota
+	// QUICOffered: the handshake got the server's certificate.
+	QUICOffered
+	// QUICTimeout: no handshake within QUIC_WAIT, 3 seconds.
+	QUICTimeout
+	// QUICFailed: s_client ended without a certificate (an error from the server or the network).
+	QUICFailed
+)
+
 // CipherOrder says who picks the cipher suite.
 type CipherOrder int
 
@@ -160,7 +173,14 @@ type Server struct {
 	SizeLimitBug bool
 
 	Protocols map[Protocol]Offer
-	TLS12     TLS12Absence
+	// DowngradedTo is, for a protocol the server doesn't offer, the version of the ServerHello it answered
+	// testssl.sh's hello for that protocol with instead (run_protocols' DETECTED_TLS_VERSION); missing or 0:
+	// no ServerHello (an alert, a closed connection).
+	DowngradedTo map[Protocol]uint16
+	// TLS13Versions are the TLS 1.3 versions the server accepted, as supported_versions has them: 0x0304,
+	// drafts 0x7f12 to 0x7f1c.
+	TLS13Versions []uint16
+	TLS12         TLS12Absence
 	// TLS13Missing records that some check found TLS 1.3 not to work (a grade warning in testssl.sh).
 	TLS13Missing bool
 
@@ -218,6 +238,14 @@ type Server struct {
 	ClientAuthCAs []string
 	// NoSNICert identifies the certificate the server sends without SNI, nil when that handshake failed.
 	NoSNICert *Identity
+
+	// NPN are the protocols the server advertised with NPN as s_client prints them ("h2, http/1.1"), "" for
+	// none.
+	NPN string
+	// ALPN are the protocols of testssl.sh's ALPN_PROTOs the server selected when offered alone, in that order.
+	ALPN []string
+	// QUIC is how a QUIC handshake went (run_protocols' sub_quic, for HTTP only).
+	QUIC QUICResult
 
 	// HTTP is the answer to testssl.sh's HTTP request, nil when it wasn't made (no HTTP service, or a
 	// required client certificate).

@@ -20,6 +20,10 @@ var drift = []struct {
 	{"serverDefaults", "TLS_extensions", "'extended master secret/#23'", "'extended main secret/#23'", "bbee7f08"},
 	{"serverDefaults", "TLS_misses_extension_23", "Extended master secret", "Extended main secret", "bbee7f08"},
 	{"serverDefaults", "TLS_misses_extension_23", "extended master secret", "extended main secret", "bbee7f08"},
+	// "Consistency for function ciphers_by_strength()": the final cipher order finding says "server cipher
+	// order"; images built before it were still in use in 2026
+	{"serverPreferences", "cipher_order", "NOT a cipher order configured", "NOT a server cipher order configured", "78ecf53b"},
+	{"serverPreferences", "cipher_order", "not a cipher order for TLS 1.3 configured", "not a server cipher order for TLS 1.3 configured", "78ecf53b"},
 	// 45b12961 made the JSON writer escape the backslashes of pem_to_one_line's `\\n`, ecd4e791 turned them
 	// into line feeds again
 	{"serverDefaults", "cert", `\\n`, "\n", "ecd4e791"},
