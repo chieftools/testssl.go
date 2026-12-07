@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
 // Some of run_server_defaults' answers need a completed TLS 1.2 handshake: the session ticket (it comes
@@ -130,11 +131,31 @@ type handshake12Hello struct {
 	out *hs12
 }
 
+func (h handshake12Hello) withBuild(b *ossl.Build) ClientHello {
+	h.OpenSSLHello = h.OpenSSLHello.withBuild(b).(OpenSSLHello)
+	return h
+}
+
 func (sc *Scan) hello12(o handshake12Opts) OpenSSLHello {
 	h := OpenSSLHello{Version: VersionTLS12, Ciphers: OpenSSLDefaultCiphers, Groups: groups12, SNI: sc.Target.SNI,
 		NoTicket: o.noTicket}
 	if o.rangeHello {
 		h.Min, h.Range = VersionTLS10, true
+	}
+	if b := sc.ossl(); !b.TLS13 {
+		// no -cipher, and s_client_options adds none for 1.0.2: its default suites and curves, of which this
+		// offers those it can complete the handshake with, in 1.0.2's order
+		h.Ciphers, h.Groups = nil, nil
+		for _, c := range b.DefaultCiphers {
+			if _, ok := suites12[c]; ok {
+				h.Ciphers = append(h.Ciphers, c)
+			}
+		}
+		for _, g := range ossl102Groups {
+			if ecdhCurve(g) != nil {
+				h.Groups = append(h.Groups, g)
+			}
+		}
 	}
 	return h
 }
@@ -208,6 +229,12 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 		c.SetReadDeadline(r.started.Add(httpWait))
 	}
 	readFinish12(c, out)
+	if h.Request == nil && out.completed {
+		// s_client's SSL_shutdown at the end of its stdin: without the close_notify a server can take the
+		// connection as failed and drop the session from its cache (s_server -www does)
+		c.Write(w.seal(0x15, []byte{1, 0}))
+		return
+	}
 	if h.Request == nil || !out.completed {
 		return
 	}

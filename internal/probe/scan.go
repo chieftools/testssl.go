@@ -6,6 +6,7 @@ import (
 
 	"github.com/chieftools/testssl.go/internal/ciphers"
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
 // Target is the server a scan connects to: Addr is "ip:port", SNI the name sent (empty for none).
@@ -65,6 +66,8 @@ func isChaCha(code uint16) bool {
 type Scan struct {
 	D      *Dialer
 	Target Target
+	// OpenSSL is the build testssl.sh runs, nil for ossl.Default.
+	OpenSSL *ossl.Build
 
 	seen seen
 }
@@ -95,6 +98,13 @@ type seen struct {
 
 // noteSessionProto records the protocol of a successful handshake of run_server_defaults while no session
 // ticket lifetime is known.
+// mark records the scan's OpenSSL in the model.
+func (sc *Scan) mark(s *model.Server) {
+	if s.OpenSSL == nil {
+		s.OpenSSL = sc.ossl()
+	}
+}
+
 func (sc *Scan) noteSessionProto(v uint16) {
 	if sc.seen.ticketLifetime == 0 {
 		sc.seen.sessionProto = v
@@ -103,6 +113,12 @@ func (sc *Scan) noteSessionProto(v uint16) {
 
 // send sends a hello to the target and notes what the reply shows.
 func (sc *Scan) send(ctx context.Context, h ClientHello) (*Reply, error) {
+	if bh, ok := h.(buildHello); ok {
+		h = bh.withBuild(sc.ossl())
+		if h.Record() == nil {
+			return &Reply{}, nil // s_client found nothing to offer and didn't connect
+		}
+	}
 	r, err := sc.D.Hello(ctx, sc.Target.Addr, h)
 	if err != nil {
 		return r, err
@@ -142,7 +158,7 @@ func (sc *Scan) hello(ctx context.Context, p model.Protocol, suites []uint16) (*
 	if p != model.SSLv3 {
 		all := true
 		for _, c := range suites {
-			all = all && OpenSSLSupports(c)
+			all = all && sc.ossl().Supports(c)
 		}
 		if all {
 			return sc.opensslHello(ctx, p, suites)
@@ -211,6 +227,7 @@ func eliminate(ctx context.Context, p model.Protocol, suites []uint16, send func
 // Per protocol, a hello with the first ChaCha20 suite before the server's first other suite shows whether
 // ChaCha20 is prioritized for clients that prefer it.
 func (sc *Scan) Ciphers(ctx context.Context, s *model.Server) error {
+	sc.mark(s)
 	if s.Protocols == nil {
 		s.Protocols = map[model.Protocol]model.Offer{}
 	}
@@ -261,9 +278,14 @@ func (sc *Scan) Ciphers(ctx context.Context, s *model.Server) error {
 		if got == nil {
 			continue
 		}
-		if !serverOrder[p == model.TLS13] {
+		switch {
+		case !serverOrder[p == model.TLS13] && p == model.TLS13 && tls13Only(s):
+			// run_server_preference has no second cipher (cipher2) to tell, so ciphers_by_strength lists them
+			// by strength without a cipher_order finding
+			s.Order[p] = model.OrderUnknown
+		case !serverOrder[p == model.TLS13]:
 			s.Order[p] = model.OrderClient
-		} else {
+		default:
 			var err error
 			// the server's order is the order the server picked them in, which the two phases mix up
 			if got, err = sc.serverOrder(ctx, p, got, anySocket[p]); err != nil {
@@ -295,7 +317,7 @@ func (sc *Scan) enumerate(ctx context.Context, p model.Protocol) (got []found, b
 	var ossl []uint16
 	if p != model.SSLv3 {
 		for _, c := range cands {
-			if OpenSSLSupports(c) {
+			if sc.ossl().Supports(c) {
 				ossl = append(ossl, c)
 			}
 		}
@@ -376,6 +398,17 @@ func (sc *Scan) serverOrder(ctx context.Context, p model.Protocol, got []found, 
 // don't give the client's first choice. A single suite counts as a server choice, as in testssl.sh.
 func (sc *Scan) serverChooses(ctx context.Context, p model.Protocol, got []found) (bool, error) {
 	list := codes(got)
+	if p != model.TLS13 {
+		// run_server_preference's list_fwd and list_reverse have no ChaCha20 suite, so a server that puts
+		// ChaCha20 first when the client does (prioritize_chacha) still shows its order
+		var noChaCha []uint16
+		for _, c := range list {
+			if !isChaCha(c) {
+				noChaCha = append(noChaCha, c)
+			}
+		}
+		list = noChaCha
+	}
 	if len(list) < 2 {
 		return true, nil
 	}

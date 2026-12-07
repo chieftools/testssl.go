@@ -25,12 +25,14 @@ import (
 var (
 	tlsDataOnce        sync.Once
 	tls12Ciphers       []uint16 // TLS12_CIPHER
+	tls12Ciphers2nd    []uint16 // TLS12_CIPHER_2ND_TRY
+	tls12Ciphers3rd    []uint16 // TLS12_CIPHER_3RD_TRY
 	tlsCiphers         []uint16 // TLS_CIPHER, for SSLv3 to TLS 1.1
 	alpnProtos         = strings.Fields("h2 spdy/3.1 http/1.1 grpc-exp h2-fb spdy/1 spdy/2 spdy/3 stun.turn stun.nat-discovery webrtc c-webrtc ftp")
 	earlyDataGETFormat = "GET / HTTP/1.1\r\nHost: %s\r\nEarly-Data: 1\r\nConnection: close\r\n\r\n"
 )
 
-// tlsDataLists reads TLS12_CIPHER and TLS_CIPHER from etc/tls_data.txt.
+// tlsDataLists reads the TLS12_CIPHER lists and TLS_CIPHER from etc/tls_data.txt.
 func tlsDataLists() {
 	tlsDataOnce.Do(func() {
 		data := string(upstream.MustRead("tls_data.txt"))
@@ -48,6 +50,8 @@ func tlsDataLists() {
 			return out
 		}
 		tls12Ciphers = list("TLS12_CIPHER")
+		tls12Ciphers2nd = list("TLS12_CIPHER_2ND_TRY")
+		tls12Ciphers3rd = list("TLS12_CIPHER_3RD_TRY")
 		tlsCiphers = list("TLS_CIPHER")
 	})
 }
@@ -90,6 +94,7 @@ func tls13Only(s *model.Server) bool {
 
 // Defaults measures the rest of run_server_defaults (see above). It needs Ciphers and Certs.
 func (sc *Scan) Defaults(ctx context.Context, s *model.Server) error {
+	sc.mark(s)
 	if s.Probes == nil {
 		s.Probes = map[string]model.Verdict{}
 	}
@@ -284,8 +289,8 @@ func (sc *Scan) ticketFallback(ctx context.Context, s *model.Server) error {
 func (sc *Scan) clientAuth(ctx context.Context, s *model.Server) error {
 	s.ClientAuth, s.ClientAuthCAs, s.ClientAuthRequired = "none", nil, false
 	r := sc.seen.certRequest12
-	if s.Offers(model.TLS13) {
-		r = sc.seen.certRequest13 // s_client gets TLS 1.3
+	if s.Offers(model.TLS13) && sc.ossl().TLS13 {
+		r = sc.seen.certRequest13 // s_client gets TLS 1.3; 1.0.2's stops at TLS 1.2
 	}
 	if r == nil {
 		return nil
@@ -327,6 +332,9 @@ var (
 func (sc *Scan) resumption(ctx context.Context, s *model.Server) error {
 	tickets := sc.seen.ticketLifetime > 0
 	proto := sc.seen.sessionProto
+	if proto > 0x0303 && !sc.ossl().TLS13 {
+		proto = 0x0303 // the s_client of sub_session_resumption stops at TLS 1.2
+	}
 	switch {
 	case !tickets:
 		s.Probes["sessionresumption_ticket"] = resumeNotSupported
@@ -438,9 +446,15 @@ func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 		return nil
 	}
 	noEarly := model.Verdict{Severity: "OK", Finding: "No early data"}
+	// s_client -tls1_3 of $OPENSSL, or of OPENSSL2 when that has no TLS 1.3; s_client_options adds
+	// -ciphersuites with all TLS 1.3 suites only for an $OPENSSL with them, else OPENSSL2 offers its defaults
+	b, suites := sc.ossl(), osslTLS13Only
+	if !b.TLS13 {
+		b, suites = b.TLS13Build(), osslTLS13Default
+	}
 	t := sc.seen.spare
 	if t == nil {
-		r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: osslTLS13Only, SNI: sc.Target.SNI, Complete: true})
+		r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: suites, SNI: sc.Target.SNI, Complete: true, Build: b})
 		if err != nil {
 			return err
 		}
@@ -458,8 +472,8 @@ func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 	if host == "" {
 		host = sc.Target.SNI
 	}
-	r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: osslTLS13Only, SNI: sc.Target.SNI, PSK: t,
-		EarlyData: []byte(fmt.Sprintf(earlyDataGETFormat, host)), Decrypt: true})
+	r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: suites, SNI: sc.Target.SNI, PSK: t,
+		EarlyData: []byte(fmt.Sprintf(earlyDataGETFormat, host)), Decrypt: true, Build: b})
 	if err != nil {
 		return err
 	}

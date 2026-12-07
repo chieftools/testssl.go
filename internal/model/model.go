@@ -8,6 +8,8 @@ package model
 import (
 	"strings"
 	"time"
+
+	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
 // Protocol is an SSL/TLS protocol version.
@@ -144,6 +146,9 @@ const (
 
 // Server is everything known about one server (IP address and port).
 type Server struct {
+	// OpenSSL is the build testssl.sh ran with (nil: ossl.Default); some findings depend on it.
+	OpenSSL *ossl.Build
+
 	StartTLS bool
 	// Service is the application protocol testssl.sh detected ("HTTP", "SMTP", ...), "" when unknown.
 	Service string

@@ -135,6 +135,10 @@ func Needs(s *model.Server) []string {
 	if _, low := fallbackProtocols(s); low != "" {
 		out = append(out, fallback.id)
 	}
+	if !t13 && s.DHGroupTLS12 == "" && acceptsHello(s, set(logjamAllDH)) {
+		// run_logjam's own handshake for the DH key, as run_fs left DH_GROUP_OFFERED empty
+		out = append(out, commonPrimes.id)
+	}
 	if winshockNeedsProbe(s) {
 		out = append(out, winshock.id)
 	}
@@ -307,10 +311,18 @@ func fallbackFinding(s *model.Server) []report.Finding {
 		str := map[string]string{"tls1_2": "TLS 1.2", "tls1_1": "TLS 1.1", "tls1": "TLS 1"}[high]
 		return []report.Finding{fallback.finding("OK", "no protocol below "+str+" offered")}
 	}
-	if v, ok := s.Probes[fallback.id]; ok {
-		return []report.Finding{fallback.finding(v.Severity, v.Finding)}
+	v, ok := s.Probes[fallback.id]
+	switch {
+	case !ok:
+		return nil
+	case v.Finding == "NOT supported" && poodleFinding(s, tls13Only(s)).Severity == "HIGH":
+		// run_ssl_poodle ran before and set POODLE=0
+		return []report.Finding{fallback.finding("HIGH", "NOT supported and vulnerable to POODLE SSL")}
+	case v.Finding == "Probably oK":
+		return []report.Finding{fallback.finding(v.Severity, v.Finding),
+			fallback.finding("MEDIUM", "received non-RFC-compliant 'handshake failure' instead of 'inappropriate fallback'")}
 	}
-	return nil
+	return []report.Finding{fallback.finding(v.Severity, v.Finding)}
 }
 
 func sweet32Finding(s *model.Server, t13 bool) report.Finding {

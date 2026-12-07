@@ -28,6 +28,14 @@ type tls13CertType struct {
 	socket []uint16
 }
 
+// noSNICiphers is run_server_defaults's list for its own TLS 1.3 hello without SNI: OpenSSL 1.1.1's, with
+// all five TLS 1.3 suites.
+var noSNICiphers = []uint16{0xc02c, 0xc030, 0x009f, 0xcca9, 0xcca8, 0xccaa, 0xc02b, 0xc02f,
+	0x009e, 0xc024, 0xc028, 0x006b, 0xc023, 0xc027, 0x0067, 0xc00a,
+	0xc014, 0x0039, 0xc009, 0xc013, 0x0033, 0x009d, 0x009c, 0x1302,
+	0x1303, 0x1301, 0x1304, 0x1305, 0x003d, 0x003c, 0x0035, 0x002f,
+	0x00ff}
+
 var tls13CertTypes = []tls13CertType{
 	{"tls1_3_RSA", []uint16{0x0804, 0x0805, 0x0806, 0x0809, 0x080a, 0x080b, 0x0401, 0x0501, 0x0601},
 		[]uint16{0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0201, 0x0809, 0x080a, 0x080b}},
@@ -163,7 +171,9 @@ func (sc *Scan) certTLS12(ctx context.Context, s *model.Server, spec string, pro
 // when it got no certificate, those of its own hello only with one.
 func (sc *Scan) certTLS13(ctx context.Context, t tls13CertType, wait bool) (*Reply, error) {
 	var h ClientHello
-	if t.openssl != nil {
+	b := sc.ossl()
+	viaOpenSSL := t.openssl != nil && b.TLS13 && b.Sigalgs
+	if viaOpenSSL {
 		h = OpenSSLHello{Version: VersionTLS13, Ciphers: osslTLS13Only, SigAlgs: t.openssl, Status: true,
 			SNI: sc.Target.SNI, Decrypt: true, Complete: wait}
 	} else {
@@ -177,7 +187,7 @@ func (sc *Scan) certTLS13(ctx context.Context, t tls13CertType, wait bool) (*Rep
 	}
 	ok := r.Decrypted && len(r.Certs) > 0
 	switch {
-	case t.openssl != nil:
+	case viaOpenSSL:
 		sc.seen.exts.addOpenSSL(r)
 	case ok:
 		sc.seen.exts.addSocket(r)
@@ -191,6 +201,7 @@ func (sc *Scan) certTLS13(ctx context.Context, t tls13CertType, wait bool) (*Rep
 // Certs measures the certificates (model.Server.Certs), the certificate sent without SNI and, when a TLS 1.3
 // handshake gets one, the session ticket lifetime. It needs the protocols (Ciphers).
 func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
+	sc.mark(s)
 	if s.Offers(model.SSLv2) && !s.Offers(model.SSLv3) && !s.Offers(model.TLS10) && !s.Offers(model.TLS11) &&
 		!s.Offers(model.TLS12) && !s.Offers(model.TLS13) {
 		return nil // an SSLv2-only server: testssl.sh reads its certificate from the SSLv2 hello
@@ -286,15 +297,33 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 			record(r, specs[n], true)
 		}
 	}
-	// the certificate a client without SNI gets: plain s_client, so all suites and protocols
+	// the certificate a client without SNI gets: plain s_client, so all suites and protocols. An s_client
+	// without TLS 1.3 has testssl.sh's own hello do it for a server with TLS 1.3, with OpenSSL 1.1.1's
+	// suites, and s_client only if that handshake gave no certificate (a group it can't derive a key with).
 	if sni != "" && len(found) > 0 && noSNI == nil {
-		h := OpenSSLHello{Version: VersionTLS13, Min: VersionTLS10, Range: true, TLS13: osslAllTLS13, Ciphers: osslAll, Decrypt: true}
-		r, err := sc.send(ctx, h)
-		if err != nil {
-			return err
+		plain := true
+		if !sc.ossl().TLS13 && s.Protocols[model.TLS13] == model.Offered {
+			r, err := sc.send(ctx, Hello{Version: VersionTLS13, Ciphers: noSNICiphers, Mode: "all+"})
+			if err != nil {
+				return err
+			}
+			switch {
+			case !r.OK():
+				plain = false
+			case len(r.Certs) > 0 && (r.Version < 0x0304 || r.Decrypted):
+				noSNI, plain = r.Certs[0], false
+			}
 		}
-		if r.OK() && len(r.Certs) > 0 && (r.Version < 0x0304 || r.Decrypted) {
-			noSNI = r.Certs[0]
+		if plain {
+			h := sc.plainHello()
+			h.SNI, h.Decrypt = "", true
+			r, err := sc.send(ctx, h)
+			if err != nil {
+				return err
+			}
+			if r.OK() && len(r.Certs) > 0 && (r.Version < 0x0304 || r.Decrypted) {
+				noSNI = r.Certs[0]
+			}
 		}
 	}
 

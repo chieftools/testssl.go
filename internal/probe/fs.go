@@ -104,6 +104,7 @@ func stripInconsistent(list []uint16) []uint16 {
 // FS measures the curves, KEMs, RFC 7919 groups and signature algorithms of run_fs. It needs the ciphers
 // from Ciphers.
 func (sc *Scan) FS(ctx context.Context, s *model.Server) error {
+	sc.mark(s)
 	st := fsec.Probe(s)
 	if len(st.Found) == 0 {
 		return nil
@@ -167,7 +168,7 @@ func (sc *Scan) sclient(ctx context.Context, tls13 bool, l fsLists, groups []uin
 		h.Ciphers, h.DefaultSecLevel = OpenSSLDefaultCiphers, true
 	} else {
 		for _, name := range l.ecdheNames {
-			if c, ok := ciphers.ByName(name); ok && OpenSSLSupports(codeOf(c)) {
+			if c, ok := ciphers.ByName(name); ok && sc.ossl().Supports(codeOf(c)) {
 				h.Ciphers = append(h.Ciphers, codeOf(c))
 			}
 		}
@@ -178,7 +179,7 @@ func (sc *Scan) sclient(ctx context.Context, tls13 bool, l fsLists, groups []uin
 	if tls13 {
 		// without TLS 1.3 suites s_client_options adds -no_tls1_3
 		for _, c := range l.tls13 {
-			if OpenSSLSupports(c) {
+			if sc.ossl().Supports(c) {
 				h.TLS13 = append(h.TLS13, c)
 			}
 		}
@@ -426,6 +427,11 @@ func (sc *Scan) ffdheGroups(ctx context.Context, st fsec.State, l fsLists, s *mo
 			found = dhCurveFound(r)
 			if !strings.HasPrefix(found, "ffdhe") {
 				break
+			}
+			if v == VersionTLS12 && s.DHGroupTLS12 == "" {
+				// DH_GROUP_OFFERED, which run_logjam reports then
+				s.DHGroupTLS12 = "RFC7919/" + found
+				s.DHGroupTLS12Bits, _ = strconv.Atoi(strings.TrimPrefix(found, "ffdhe"))
 			}
 			i := 0
 			for ; i < len(supported); i++ {

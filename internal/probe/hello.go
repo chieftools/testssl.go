@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chieftools/testssl.go/internal/ossl"
 	"github.com/chieftools/testssl.go/upstream"
 )
 
@@ -38,6 +39,16 @@ type Hello struct {
 	Compression bool
 	// SNI is the server name; empty sends no server_name extension.
 	SNI string
+	// Build is testssl.sh's OpenSSL, which decides the groups of a hello whose reply is decrypted (it
+	// derives the key); Scan.send sets the scan's.
+	Build *ossl.Build
+}
+
+func (h Hello) withBuild(b *ossl.Build) ClientHello {
+	if h.Build == nil {
+		h.Build = b
+	}
+	return h
 }
 
 // the ClientHello random testssl.sh always sends
@@ -70,13 +81,52 @@ var (
 	groupsTLS13 = []uint16{0x1d, 0x17, 0x1e, 0x18, 0x19, 0x1f, 0x20, 0x21,
 		0x100, 0x101, 0x200, 0x201, 0x202, 0x11e9, 0x11ea, 0x11eb,
 		0x11ec, 0x11ed, 0x6399, 0x29, 0x11ee, 0x11ef}
-	// groupsTLS13AllPlus is "all+" and groupsTLS13All "all"; testssl.sh's OpenSSL is assumed to support
-	// X25519, X448 and ML-KEM (HAS_X25519, HAS_X448, HAS_PKUTIL_DECAP), as the OpenSSL of its container does
-	groupsTLS13AllPlus = []uint16{0x1d, 0x17, 0x1e, 0x18, 0x19, 0x1f, 0x20, 0x21, 0x100, 0x101,
-		0x11ea, 0x11ec, 0x11ef, 0x200, 0x201, 0x202, 0x11e9, 0x11eb, 0x11ed}
-	groupsTLS13All = []uint16{0x1d, 0x17, 0x1e, 0x18, 0x19, 0x1f, 0x20, 0x21, 0x100, 0x101,
-		0x200, 0x201, 0x202, 0x11e9, 0x11ea, 0x11eb, 0x11ec, 0x11ed, 0x6399, 0x29, 0x11ee, 0x11ef}
 )
+
+// groupsTLS13AllPlus is the "all+" list: only the groups testssl.sh's OpenSSL can derive a key with
+// (HAS_X25519, HAS_X448, HAS_PKUTIL_DECAP), X25519 and X448 early.
+func groupsTLS13AllPlus(b *ossl.Build) []uint16 {
+	var g []uint16
+	if b.X25519 {
+		g = append(g, 0x1d)
+	}
+	g = append(g, 0x17)
+	if b.X448 {
+		g = append(g, 0x1e)
+	}
+	g = append(g, 0x18, 0x19, 0x1f, 0x20, 0x21, 0x100, 0x101)
+	if b.PkeyutlDecap && b.MLKEM() {
+		if b.X25519 {
+			g = append(g, 0x11ea, 0x11ec)
+		}
+		if b.X448 {
+			g = append(g, 0x11ef)
+		}
+		g = append(g, 0x200, 0x201, 0x202, 0x11e9, 0x11eb, 0x11ed)
+	}
+	return g
+}
+
+// groupsTLS13All is the "all" list: every group, but X25519 and X448 at the end if testssl.sh's OpenSSL
+// can't use them.
+func groupsTLS13All(b *ossl.Build) []uint16 {
+	var g []uint16
+	if b.X25519 {
+		g = append(g, 0x1d)
+	}
+	g = append(g, 0x17)
+	if b.X448 {
+		g = append(g, 0x1e)
+	}
+	g = append(g, 0x18, 0x19, 0x1f, 0x20, 0x21, 0x100, 0x101)
+	if !b.X25519 {
+		g = append(g, 0x1d)
+	}
+	if !b.X448 {
+		g = append(g, 0x1e)
+	}
+	return append(g, 0x200, 0x201, 0x202, 0x11e9, 0x11ea, 0x11eb, 0x11ec, 0x11ed, 0x6399, 0x29, 0x11ee, 0x11ef)
+}
 
 // isECC is ecc_cipher_suite_found's test for one cipher suite.
 func isECC(c uint16) bool {
@@ -123,6 +173,7 @@ func extensionTypes(b []byte) map[uint16]bool {
 // Record returns the ClientHello in a handshake record, as testssl.sh sends it.
 func (h Hello) Record() []byte {
 	v := h.Version
+	b := h.Build.Or()
 	ecc := false
 	if v <= VersionTLS12 {
 		for _, c := range h.Ciphers {
@@ -141,9 +192,9 @@ func (h Hello) Record() []byte {
 		case ecc:
 			groups = groupsECC
 		case v > VersionTLS12 && h.Mode == "all+":
-			groups = groupsTLS13AllPlus
+			groups = groupsTLS13AllPlus(b)
 		case v > VersionTLS12 && strings.Contains(h.Mode, "all"):
-			groups = groupsTLS13All
+			groups = groupsTLS13All(b)
 		case v > VersionTLS12:
 			groups = groupsTLS13
 		}
@@ -193,7 +244,13 @@ func (h Hello) Record() []byte {
 			add(0x000a, list16(groups))
 		}
 		if v > VersionTLS12 {
-			if ks := keyShares(keyShareGroups, nil); ks != nil {
+			skip := map[uint16]bool{}
+			if h.Mode == "all" {
+				// generate_key_share_extension: no X25519 or X448 key share but for the first group if the
+				// reply must be decrypted and testssl.sh's OpenSSL can't
+				skip[0x1d], skip[0x1e] = !b.X25519, !b.X448
+			}
+			if ks := keySharesSkip(keyShareGroups, skip); ks != nil {
 				add(0x0033, ks)
 			}
 		}
@@ -202,9 +259,12 @@ func (h Hello) Record() []byte {
 		}
 		if v >= VersionTLS13 {
 			// compress_certificate: all methods when the reply needn't be decrypted; when it must, zlib if
-			// testssl.sh's OpenSSL can decompress it (HAS_ZLIB), which the image's can't
-			if !strings.Contains(h.Mode, "all") {
+			// testssl.sh's OpenSSL can decompress it (HAS_ZLIB: 1.0.2-bad can, 3.5.9 can't)
+			switch {
+			case !strings.Contains(h.Mode, "all"):
 				add(0x001b, []byte{0x06, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03})
+			case b.Zlib:
+				add(0x001b, []byte{0x02, 0x00, 0x01})
 			}
 		}
 		exts = append(exts, h.Extra...)
@@ -268,11 +328,16 @@ func keyShares(groups []uint16, only []uint16) []byte {
 	if only != nil {
 		groups = only
 	}
+	return keySharesSkip(groups, nil)
+}
+
+// keySharesSkip is keyShares without the groups in skip, but for the first.
+func keySharesSkip(groups []uint16, skip map[uint16]bool) []byte {
 	shares := keyShareTable()
 	var list []byte
 	n := 0
 	for i, g := range groups {
-		if i > 0 && g > 256 {
+		if i > 0 && (g > 256 || skip[g]) {
 			continue
 		}
 		if ks, ok := shares[g]; ok {

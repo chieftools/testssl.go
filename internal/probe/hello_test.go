@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
 // parsedHello is what's needed to rebuild a captured ClientHello.
@@ -73,32 +75,13 @@ func TestHellosMatchTestssl(t *testing.T) {
 		var got []byte
 		switch kind {
 		case "socket":
-			// testssl.sh's own hellos have a fixed random and fixed key shares: identical bytes
-			// the name is the mode and the extensions added, "all++0012+0005" for mode "all+"
-			mode, types := name, []uint16(nil)
-			for {
-				i := strings.LastIndex(mode, "+")
-				if i <= 0 || len(mode)-i-1 != 4 {
-					break
-				}
-				var typ uint16
-				fmt.Sscanf(mode[i+1:], "%04x", &typ)
-				types, mode = append([]uint16{typ}, types...), mode[:i]
-			}
-			hello := Hello{Version: h.version, Ciphers: h.ciphers, Mode: mode, SNI: h.sni}
-			if name == "ephemeralkey" || len(types) == 0 && mode != "all" {
-				hello.Mode = "ephemeralkey"
-			}
-			for _, typ := range types {
-				hello.Extra = append(hello.Extra, extension(typ, findExtension(h.exts, typ))...)
-			}
-			got = hello.Record()
+			got = socketHello(h, name, ossl.OpenSSL35)
 		case "openssl":
 			suites := h.ciphers
 			if suites[len(suites)-1] == SCSVRenegotiation {
 				suites = suites[:len(suites)-1]
 			}
-			hello := OpenSSLHello{Version: h.version, Ciphers: suites, SNI: h.sni}
+			hello := OpenSSLHello{Build: ossl.OpenSSL35, Version: h.version, Ciphers: suites, SNI: h.sni}
 			if strings.Contains(name, "-sigalgs") {
 				sa := findExtension(h.exts, 0x000d)
 				for i := 2; i+1 < len(sa); i += 2 {
@@ -153,5 +136,128 @@ func TestHellosMatchTestssl(t *testing.T) {
 		if !bytes.Equal(got, want) {
 			t.Errorf("%s %s: hello differs\n got  %x\n want %x", kind, name, got, want)
 		}
+	}
+}
+
+// socketHello rebuilds testssl.sh's own hello from its label: the mode and the extensions added, "all++0012+0005"
+// for mode "all+". Its random and key shares are fixed, so the bytes are identical.
+func socketHello(h parsedHello, name string, b *ossl.Build) []byte {
+	mode, types := name, []uint16(nil)
+	for {
+		i := strings.LastIndex(mode, "+")
+		if i <= 0 || len(mode)-i-1 != 4 {
+			break
+		}
+		var typ uint16
+		fmt.Sscanf(mode[i+1:], "%04x", &typ)
+		types, mode = append([]uint16{typ}, types...), mode[:i]
+	}
+	hello := Hello{Version: h.version, Ciphers: h.ciphers, Mode: mode, SNI: h.sni, Build: b}
+	if name == "ephemeralkey" || len(types) == 0 && mode != "all" && mode != "all+" {
+		hello.Mode = "ephemeralkey"
+	}
+	for _, typ := range types {
+		hello.Extra = append(hello.Extra, extension(typ, findExtension(h.exts, typ))...)
+	}
+	return hello.Record()
+}
+
+// TestSockets102MatchTestssl rebuilds testssl.sh's TLS 1.3 hellos whose reply it decrypts as it sends them with
+// OpenSSL 1.0.2-bad: only the groups that build can derive a key with.
+func TestSockets102MatchTestssl(t *testing.T) {
+	f, err := os.Open("testdata/sockets-1.0.2-bad.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	n := 0
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) != 3 || fields[0] != "socket" {
+			continue
+		}
+		want, err := hex.DecodeString(fields[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := socketHello(parseHello(t, want), fields[1], ossl.Bad102); !bytes.Equal(got, want) {
+			t.Errorf("%s: hello differs\n got  %x\n want %x", fields[1], got, want)
+		}
+		n++
+	}
+	if n < 20 {
+		t.Fatalf("only %d hellos", n)
+	}
+}
+
+// TestHellos102MatchTestssl rebuilds the hellos s_client of OpenSSL 1.0.2-bad sent for testssl.sh, from the
+// options of each command: the protocol, the -cipher list as testssl.sh gave it (OpenSSLHello leaves out what
+// s_client doesn't offer), -curves, -no_ticket, -fallback_scsv, -no_comp and a resumed session.
+func TestHellos102MatchTestssl(t *testing.T) {
+	f, err := os.Open("testdata/hellos-1.0.2-bad.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	n := 0
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) != 3 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		want, err := hex.DecodeString(fields[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := parseHello(t, want)
+		hello := OpenSSLHello{Build: ossl.Bad102, Version: VersionTLS12, SNI: h.sni,
+			Compress: !strings.Contains(fields[1], "-no_comp")}
+		for _, o := range strings.Split(fields[1], ",") {
+			name, val, _ := strings.Cut(o, "=")
+			switch name {
+			case "-ssl3":
+				hello.Version = VersionSSL3
+			case "-tls1":
+				hello.Version = VersionTLS10
+			case "-tls1_1", "-no_tls1_2":
+				hello.Version = VersionTLS11
+			case "-cipher":
+				hello.Ciphers = []uint16{}
+				for _, c := range strings.Split(val, ":") {
+					var code uint16
+					fmt.Sscanf(c, "%04x", &code)
+					hello.Ciphers = append(hello.Ciphers, code)
+				}
+			case "-curves":
+				g := findExtension(h.exts, 0x000a)
+				for i := 2; i+1 < len(g); i += 2 {
+					hello.Groups = append(hello.Groups, binary.BigEndian.Uint16(g[i:]))
+				}
+			case "-no_ticket":
+				hello.NoTicket = true
+			case "-fallback_scsv":
+				hello.FallbackSCSV = true
+			case "-sess_in":
+				hello.SessionID = want[h.sidAt : h.sidAt+h.sidLen]
+				hello.TicketData = findExtension(h.exts, 0x0023)
+			}
+		}
+		got := hello.Record()
+		if len(got) == len(want) {
+			got, want = append([]byte{}, got...), append([]byte{}, want...)
+			copy(got[h.randomAt:], make([]byte, 32))
+			copy(want[h.randomAt:], make([]byte, 32))
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%.80s: hello differs\n got  %x\n want %x", fields[1], got, want)
+		}
+		n++
+	}
+	if n < 200 {
+		t.Fatalf("only %d hellos", n)
 	}
 }

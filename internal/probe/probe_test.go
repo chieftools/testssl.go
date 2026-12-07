@@ -11,6 +11,7 @@ import (
 
 	"github.com/chieftools/testssl.go/internal/ciphers"
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/ossl"
 	"github.com/chieftools/testssl.go/internal/testcert"
 )
 
@@ -148,29 +149,39 @@ func TestSSLv2(t *testing.T) {
 func ciphersCode(b []byte) string { return ciphers.CodeOf(b) }
 
 // The TLS 1.3 reply of an "all+" hello is decrypted with testssl.sh's static keys, also after a
-// HelloRetryRequest and with hybrid post-quantum groups.
+// HelloRetryRequest and with hybrid post-quantum groups. With OpenSSL 1.0.2-bad testssl.sh offers only the
+// groups it can derive a key with, so a server with only X25519 fails the handshake.
 func TestDecryptTLS13(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
+		build *ossl.Build
 		curve tls.CurveID
 		group uint16
 		retry bool
 	}{
-		{"X25519", tls.X25519, 0x1d, false},
-		{"P-256", tls.CurveP256, 0x17, false},
-		{"P-384 after HRR", tls.CurveP384, 0x18, true},
-		{"X25519MLKEM768 after HRR", tls.X25519MLKEM768, 0x11ec, true},
-		{"SecP256r1MLKEM768 after HRR", tls.SecP256r1MLKEM768, 0x11eb, true},
+		{"X25519", ossl.OpenSSL35, tls.X25519, 0x1d, false},
+		{"P-256", ossl.OpenSSL35, tls.CurveP256, 0x17, false},
+		{"P-384 after HRR", ossl.OpenSSL35, tls.CurveP384, 0x18, true},
+		{"X25519MLKEM768 after HRR", ossl.OpenSSL35, tls.X25519MLKEM768, 0x11ec, true},
+		{"SecP256r1MLKEM768 after HRR", ossl.OpenSSL35, tls.SecP256r1MLKEM768, 0x11eb, true},
+		{"1.0.2 P-384", ossl.Bad102, tls.CurveP384, 0x18, false},
+		{"1.0.2 X25519", ossl.Bad102, tls.X25519, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := goServer(t, &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tc.curve}})
-			h := Hello{Version: VersionTLS13, Ciphers: tls13CipherList, Mode: "all+", SNI: "example.com"}
+			h := Hello{Version: VersionTLS13, Ciphers: tls13CipherList, Mode: "all+", SNI: "example.com", Build: tc.build}
 			r, err := NewDialer().Hello(context.Background(), addr, h)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if r.Group != tc.group || r.Retried != tc.retry {
 				t.Errorf("group %#x retried %v, want %#x %v", r.Group, r.Retried, tc.group, tc.retry)
+			}
+			if tc.group == 0 {
+				if r.OK() || r.Decrypted {
+					t.Errorf("handshake ok %v, decrypted %v", r.OK(), r.Decrypted)
+				}
+				return
 			}
 			if !r.Decrypted || r.SigAlg != 0x0403 || len(r.Certs) != 2 {
 				t.Errorf("decrypted %v, sigalg %#x, %d certificates", r.Decrypted, r.SigAlg, len(r.Certs))
@@ -192,7 +203,7 @@ func TestCompleteTLS13(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := goServer(t, &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tc.auth})
-			h := OpenSSLHello{Version: VersionTLS13, Ciphers: osslTLS13Only, SigAlgs: []uint16{0x0403, 0x0503, 0x0603},
+			h := OpenSSLHello{Build: ossl.OpenSSL35, Version: VersionTLS13, Ciphers: osslTLS13Only, SigAlgs: []uint16{0x0403, 0x0503, 0x0603},
 				Status: true, SNI: "example.com", Complete: true}
 			r, err := NewDialer().Hello(context.Background(), addr, h)
 			if err != nil {

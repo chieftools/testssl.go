@@ -15,6 +15,8 @@ import (
 	"github.com/chieftools/testssl.go/internal/ciphers"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
+
+	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
 var (
@@ -29,7 +31,8 @@ var protoIDs = map[string]model.Protocol{
 
 // FromScanResult rebuilds the model of a server from its scan result.
 func FromScanResult(sr *report.ScanResult) *model.Server {
-	s := &model.Server{Protocols: map[model.Protocol]model.Offer{}, Service: sr.Service}
+	s := &model.Server{Protocols: map[model.Protocol]model.Offer{}, Service: sr.Service,
+		OpenSSL: ossl.ByVersion(sr.OpenSSL)}
 	s.Port, _ = strconv.Atoi(sr.Port)
 	if f, ok := sr.Get("pretest", "pre_128cipher"); ok && f.Finding == "128 cipher limit bug" {
 		s.SizeLimitBug = true

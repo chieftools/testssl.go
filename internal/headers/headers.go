@@ -298,6 +298,23 @@ var (
 	reDigits      = regexp.MustCompile(`^[0-9]+$`)
 )
 
+// missingCurves is what run_http_header blames an empty answer on, the second time: X25519 or X448 that the
+// server offers (CURVES_OFFERED, run_fs's ECDHE curves) and testssl.sh's OpenSSL can't use, as " due to
+// missing X25519 curve"; "" for anything else.
+func (st *state) missingCurves() string {
+	b := st.s.OpenSSL.Or()
+	curves := strings.Join(st.s.ECDHECurves, " ")
+	switch {
+	case curves == "X448" && !b.X448:
+		return " due to missing X448 curve"
+	case curves == "X25519" && !b.X25519:
+		return " due to missing X25519 curve"
+	case strings.Contains(curves, "X25519") && strings.Contains(curves, "X448") && !b.X25519 && !b.X448:
+		return " due to missing X25519/X448 curves"
+	}
+	return ""
+}
+
 // runHTTPHeader is run_http_header; false is its return 1.
 func (st *state) runHTTPHeader() bool {
 	if st.fails >= maxHeaderFail {
@@ -315,8 +332,7 @@ func (st *state) runHTTPHeader() bool {
 	if st.file == "" {
 		st.fails++
 		if st.fails >= maxHeaderFail {
-			// with OpenSSL 3.5 the image has X25519 and X448, so it's never the curves
-			st.add("scanProblem", "WARN", "HTTP header was repeatedly zero.")
+			st.add("scanProblem", "WARN", "HTTP header was repeatedly zero"+st.missingCurves()+".")
 			st.gaveUp = true
 			return false
 		}

@@ -20,9 +20,11 @@ import (
 	"github.com/chieftools/testssl.go/internal/headers"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/oracle"
+	"github.com/chieftools/testssl.go/internal/ossl"
 	"github.com/chieftools/testssl.go/internal/probe"
 	"github.com/chieftools/testssl.go/internal/report"
 	"github.com/chieftools/testssl.go/internal/serverdefaults"
+	"github.com/chieftools/testssl.go/internal/vulns"
 )
 
 func main() {
@@ -31,11 +33,16 @@ func main() {
 	rep := flag.String("report", "", "testssl.sh JSON report of the same server to compare with")
 	path := flag.String("path", "/", "URL path of the HTTP request")
 	ua := flag.String("user-agent", "", "user agent of the HTTP request (default testssl.sh's)")
+	build := flag.String("openssl", ossl.Default.Name, "OpenSSL build testssl.sh ran with: 1.0.2-bad or 3.5.9")
 	flag.Parse()
+	b := ossl.ByName(*build)
+	if b == nil {
+		log.Fatalf("unknown OpenSSL build %q", *build)
+	}
 
 	d := probe.NewDialer()
 	d.Timeout = 5 * time.Second
-	sc := &probe.Scan{D: d, Target: probe.Target{Addr: *addr, SNI: *sni}}
+	sc := &probe.Scan{D: d, Target: probe.Target{Addr: *addr, SNI: *sni}, OpenSSL: b}
 	s := &model.Server{}
 	start := time.Now()
 	if err := sc.Ciphers(context.Background(), s); err != nil {
@@ -61,6 +68,20 @@ func main() {
 		log.Fatal(err)
 	}
 	hopt := headers.Options{AssumeHTTP: true}
+	headers.Facts(s, hopt)
+	vulnStart := d.Conns()
+	skipVulns := map[string]bool{} // the probes not supported yet, left out of the comparison
+	if err := sc.Vulns(context.Background(), s, probe.HTTPOptions{Path: *path, Host: *sni, UserAgent: *ua}); errors.Is(err, probe.ErrProbeUnsupported) {
+		fmt.Println("vulnerabilities:", err)
+		if _, list, ok := strings.Cut(err.Error(), ": "); ok {
+			for _, id := range strings.Split(list, ", ") {
+				skipVulns[id] = true
+			}
+		}
+	} else if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("vulnerability probes: %d connections\n", d.Conns()-vulnStart)
 	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs, %d certificates, %d other server defaults, %d HTTP), %v\n",
 		d.Conns(), cipherConns, fsConns, certConns, defConns, d.Conns()-cipherConns-fsConns-certConns-defConns, time.Since(start).Round(time.Millisecond))
 	if *rep == "" {
@@ -108,6 +129,16 @@ func main() {
 			got = append(got, fmt.Sprintf("fact HSTS %q", s.HSTS))
 			want = append(want, fmt.Sprintf("fact HSTS %q", oracle.FromScanResult(sr).HSTS))
 		}
+	}
+	if len(sr.Sections["vulnerabilities"]) > 0 {
+		got = append(got, fullFindings(vulns.Findings(s), nil, 0, 0)...)
+		var ws []report.Finding
+		for _, f := range sr.Sections["vulnerabilities"] {
+			if !skipVulns[f.ID] {
+				ws = append(ws, f)
+			}
+		}
+		want = append(want, fullFindings(ws, nil, 0, 0)...)
 	}
 	diff := 0
 	for i := 0; i < len(got) || i < len(want); i++ {
@@ -191,8 +222,8 @@ func describe(s *model.Server) []string {
 			continue
 		}
 		order := s.Order[p]
-		if order == model.OrderClient {
-			// the order testssl.sh lists for a client-chosen order is its own, not the server's
+		if order == model.OrderClient || order == model.OrderUnknown {
+			// the order testssl.sh lists for a client-chosen or unknown order is its own, not the server's
 			sort.Slice(cs, func(i, j int) bool { return cs[i].Code < cs[j].Code })
 		}
 		out = append(out, fmt.Sprintf("%s order %s", p.Name(), map[model.CipherOrder]string{model.OrderUnknown: "?", model.OrderServer: "server", model.OrderServerChaCha: "server, ChaCha20 prioritized", model.OrderClient: "client"}[order]))

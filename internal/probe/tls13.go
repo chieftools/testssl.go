@@ -1,6 +1,8 @@
 package probe
 
 import (
+	"bytes"
+	"compress/zlib"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -244,9 +246,16 @@ func (r *Reply) decryptFlight(c net.Conn, transcript []byte) error {
 				}
 			case 11:
 				r.tls13Certificate(msg)
-			case 25: // CompressedCertificate: the algorithm is all testssl.sh's OpenSSL can read of it
+			case 25: // CompressedCertificate: testssl.sh reads its algorithm, and with zlib the certificates
 				if len(msg) >= 2 {
 					r.CertCompression = binary.BigEndian.Uint16(msg)
+				}
+				if r.zlib && r.CertCompression == 1 {
+					cert, err := inflateCertificate(msg)
+					if err != nil {
+						return err // parse_tls_serverhello gives up
+					}
+					r.tls13Certificate(cert)
 				}
 			case 13: // CertificateRequest: its context comes back in the client's Certificate
 				r.CertRequest = true
@@ -486,4 +495,25 @@ func parseExtensionTypes(b []byte) []uint16 {
 		b = b[4+n:]
 	}
 	return out
+}
+
+// inflateCertificate is the Certificate message of a zlib CompressedCertificate (RFC 8879), which
+// parse_tls_serverhello inflates with `openssl zlib -d`; an error if it isn't as long as announced.
+func inflateCertificate(msg []byte) ([]byte, error) {
+	if len(msg) < 8 {
+		return nil, errMalformed
+	}
+	want := int(msg[2])<<16 | int(msg[3])<<8 | int(msg[4])
+	zr, err := zlib.NewReader(bytes.NewReader(msg[8:]))
+	if err != nil {
+		return nil, err
+	}
+	cert, err := io.ReadAll(io.LimitReader(zr, 1<<24))
+	if err != nil && len(cert) != want {
+		return nil, err
+	}
+	if len(cert) != want {
+		return nil, errMalformed
+	}
+	return cert, nil
 }

@@ -37,6 +37,7 @@ func httpRequest(o HTTPOptions) []byte {
 // the service, then in the background and again in the foreground for the time); the answers are the same,
 // so testssl.go sends it once. With a required client certificate testssl.sh skips it.
 func (sc *Scan) HTTP(ctx context.Context, s *model.Server, o HTTPOptions) error {
+	sc.mark(s)
 	if s.ClientAuth == "required" {
 		s.HTTP = nil
 		return nil
@@ -50,9 +51,7 @@ func (sc *Scan) HTTP(ctx context.Context, s *model.Server, o HTTPOptions) error 
 	if o.UserAgent == "" {
 		o.UserAgent = DefaultUserAgent
 	}
-	h := OpenSSLHello{Version: VersionTLS13, Min: VersionTLS10, Range: true, TLS13: osslAllTLS13, Ciphers: osslAll,
-		SNI: sc.Target.SNI, Complete: true, Request: httpRequest(o)}
-	r, err := sc.send(ctx, handshake12Hello{OpenSSLHello: h, out: &hs12{}})
+	r, err := sc.httpExchange(ctx, httpRequest(o))
 	if err != nil {
 		return err
 	}
@@ -67,8 +66,26 @@ func (sc *Scan) HTTP(ctx context.Context, s *model.Server, o HTTPOptions) error 
 			resp.Slept = int(httpWait.Seconds())
 			resp.Now -= int64(resp.Slept)
 		}
-	case !r.OK():
-		// no handshake: s_client printed nothing
+	default:
+		return httpUnsupported(r)
+	}
+	return nil
+}
+
+// httpExchange sends req as `s_client $OPTIMAL_PROTO -quiet -ign_eof` does with it on stdin, and reads the
+// answer for at most HEADER_MAXSLEEP from the start of the connection (wait_kill), into the reply's App.
+func (sc *Scan) httpExchange(ctx context.Context, req []byte) (*Reply, error) {
+	h := sc.plainHello()
+	h.Complete, h.Request = true, req
+	return sc.send(ctx, handshake12Hello{OpenSSLHello: h, out: &hs12{}})
+}
+
+// httpUnsupported is nil for a reply without application data that s_client wouldn't have had any for
+// either (no handshake), else ErrHTTPUnsupported.
+func httpUnsupported(r *Reply) error {
+	switch {
+	case r.App != nil, !r.OK():
+		return nil
 	case r.Version >= 0x0304 && !r.Decrypted, r.Version <= 0x0303 && suites12[r.Cipher].kx == "",
 		r.Version < 0x0303:
 		return fmt.Errorf("%w (version %#04x, suite %#04x)", ErrHTTPUnsupported, r.Version, r.Cipher)

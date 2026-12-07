@@ -75,6 +75,7 @@ type Reply struct {
 
 	raw        [][]byte // the handshake messages received, header included
 	psk        []byte   // the PSK a resumption hello offered
+	zlib       bool     // a zlib CompressedCertificate is read (testssl.sh's own hello, an OpenSSL with zlib)
 	t13        *tls13State
 	sctCert    bool // a signed_certificate_timestamp extension with the first TLS 1.3 certificate
 	hrr        bool

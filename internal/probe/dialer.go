@@ -65,6 +65,9 @@ var ErrUnreachable = errors.New("server unreachable")
 // ClientHello is a hello to send: Hello (testssl.sh's own) or OpenSSLHello.
 type ClientHello interface{ Record() []byte }
 
+// errNoHello: the hello has nothing to offer (an s_client that would fail before connecting).
+var errNoHello = errors.New("probe: nothing to offer in the hello")
+
 // decrypter is a hello whose TLS 1.3 reply is decrypted (testssl.sh's "all" modes).
 type decrypter interface{ decrypts() bool }
 
@@ -118,6 +121,10 @@ func retryable(err error) bool {
 }
 
 func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply, error) {
+	rec := h.Record()
+	if rec == nil {
+		return nil, errNoHello
+	}
 	start := time.Now()
 	c, err := d.dial(ctx, addr)
 	if err != nil {
@@ -125,7 +132,6 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(d.Timeout))
-	rec := h.Record()
 	out := rec
 	if rh, ok := h.(resumer); ok {
 		out = append(append([]byte{}, rec...), rh.early(rec[5:])...)
@@ -156,10 +162,15 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 	if cp, ok := h.(completer12); ok && err == nil && r.OK() && r.Version <= 0x0303 {
 		cp.complete12(c, r, rec[5:])
 	}
-	if dh, ok := h.(decrypter); ok && dh.decrypts() && err == nil && r.Version >= 0x0304 && len(r.raw) > 0 {
+	if hh, ok := h.(Hello); ok && !hh.Build.Or().Derives(r.Group) {
+		// testssl.sh's OpenSSL can't derive the key for its own hello: no decryption, Decrypted stays false
+	} else if dh, ok := h.(decrypter); ok && dh.decrypts() && err == nil && r.Version >= 0x0304 && len(r.raw) > 0 {
 		// a failure leaves Decrypted false, like testssl.sh's failed parse
 		if rh, ok := h.(resumer); ok {
 			r.psk = rh.offeredPSK()
+		}
+		if hh, ok := h.(Hello); ok {
+			r.zlib = hh.Build.Or().Zlib
 		}
 		r.decryptFlight(c, append(append([]byte{}, transcript...), r.raw[0]...))
 		if cp, ok := h.(completer); ok && cp.completes() && r.Decrypted {

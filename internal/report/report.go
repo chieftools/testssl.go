@@ -40,7 +40,9 @@ type ScanResult struct {
 	Service    string
 	// StartTime is the report's startTime (Unix seconds), copied to each result: the time the run began.
 	StartTime string
-	Sections  map[string][]Finding
+	// OpenSSL is the report's "openssl", copied to each result: the OpenSSL testssl.sh ran with.
+	OpenSSL  string
+	Sections map[string][]Finding
 }
 
 // Report is a whole report file.
@@ -106,7 +108,7 @@ func Decode(b []byte) (*Report, error) {
 			}
 			continue
 		}
-		sr := ScanResult{StartTime: raw.StartTime, Sections: map[string][]Finding{}}
+		sr := ScanResult{StartTime: raw.StartTime, OpenSSL: raw.OpenSSL, Sections: map[string][]Finding{}}
 		for key, val := range fields {
 			var s string
 			switch key {

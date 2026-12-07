@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/ossl"
 	"github.com/chieftools/testssl.go/internal/testcert"
 )
 
@@ -32,11 +33,11 @@ func TestExtList(t *testing.T) {
 }
 
 // defaultsScan runs the protocol, certificate and server defaults probes against addr.
-func defaultsScan(t *testing.T, addr string) (*model.Server, int) {
+func defaultsScan(t *testing.T, addr string, b *ossl.Build) (*model.Server, int) {
 	t.Helper()
 	d := NewDialer()
 	d.Timeout = 5 * time.Second
-	sc := &Scan{D: d, Target: Target{Addr: addr, SNI: "example.com"}}
+	sc := &Scan{D: d, Target: Target{Addr: addr, SNI: "example.com"}, OpenSSL: b}
 	s := &model.Server{}
 	ctx := context.Background()
 	if err := sc.Ciphers(ctx, s); err != nil {
@@ -60,6 +61,7 @@ func TestDefaultsGoServer(t *testing.T) {
 	verdict := func(s *model.Server, id string) string { return s.Probes[id].Finding }
 	for _, tc := range []struct {
 		name                  string
+		build                 *ossl.Build // nil: 3.5.9
 		cfg                   *tls.Config
 		lifetime              int
 		sessionIDs            bool
@@ -86,9 +88,24 @@ func TestDefaultsGoServer(t *testing.T) {
 			ClientAuth: tls.RequestClientCert},
 			lifetime: 7 * 24 * 3600, sessionIDs: true, byTicket: "supported", byID: "supported", early: "No early data",
 			clientAuth: "optional", cas: []string{"empty"}},
+		// 1.0.2-bad's s_client stops at TLS 1.2, where a rejected empty certificate fails the handshake
+		{name: "1.0.2 TLS 1.3 client certificate required", build: ossl.Bad102, cfg: &tls.Config{MinVersion: tls.VersionTLS12,
+			ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool},
+			clientAuth: "required", cas: []string{`CN=Client CA,O=Test\, Inc.`}, byTicket: "not supported"},
+		{name: "3.5.9 TLS 1.3 client certificate required", cfg: &tls.Config{MinVersion: tls.VersionTLS12,
+			ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool},
+			clientAuth: "optional", cas: []string{`CN=Client CA,O=Test\, Inc.`}, byTicket: "not supported"},
+		// its s_client sessions are TLS 1.2, as in the TLS 1.2 case; the early data test runs OPENSSL2 (3.5.9)
+		{name: "1.0.2 TLS 1.3", build: ossl.Bad102, cfg: &tls.Config{MinVersion: tls.VersionTLS12},
+			sessionIDs: true, byTicket: "not supported", byID: "not supported", early: "No early data",
+			clientAuth: "none", exts: []string{"supported versions/#43", "key share/#51", "extended main secret/#23"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, conns := defaultsScan(t, goServer(t, tc.cfg))
+			b := tc.build
+			if b == nil {
+				b = ossl.OpenSSL35
+			}
+			s, conns := defaultsScan(t, goServer(t, tc.cfg), b)
 			t.Logf("%d connections; extensions %q; probes %v", conns, s.Extensions, s.Probes)
 			if s.TicketLifetime != tc.lifetime || s.SessionTicket != (tc.lifetime > 0) || s.SessionIDs != tc.sessionIDs {
 				t.Errorf("ticket %v lifetime %d session IDs %v", s.SessionTicket, s.TicketLifetime, s.SessionIDs)
@@ -146,7 +163,7 @@ func TestHandshake12(t *testing.T) {
 			if tc.rsa {
 				cfg.Certificates = []tls.Certificate{rsaCert}
 			}
-			sc := &Scan{D: NewDialer(), Target: Target{Addr: goServer(t, cfg), SNI: "example.com"}}
+			sc := &Scan{D: NewDialer(), Target: Target{Addr: goServer(t, cfg), SNI: "example.com"}, OpenSSL: ossl.OpenSSL35}
 			hs, err := sc.handshake12(context.Background(), handshake12Opts{})
 			if err != nil {
 				t.Fatal(err)

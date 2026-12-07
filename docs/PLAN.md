@@ -119,7 +119,8 @@ Each is ported faithfully, with a comment where it lives:
   OpenSSL's text output, which reach into the subject when the issuer name has fewer than 3 parts.
 - testssl.sh finds the cipher suites its OpenSSL supports with `s_client` and the others with its own
   hello, which offers other groups (ffdhe2048 among them). The key exchange shown for a suite depends on the
-  hello that found it, so it depends on the OpenSSL of the testssl.sh image (3.5.9 now). See docs/lab.md.
+  hello that found it, so it depends on the OpenSSL of the testssl.sh image: its bundled 1.0.2-bad on x86_64,
+  as in production, the system's 3.5.9 on arm64. See docs/lab.md, "Two OpenSSL builds".
 - testssl.sh decides the cipher order once for TLS 1.3 and once for all protocols below, with two hellos
   each; when the server has a single suite in common with them, both picks are the same, which counts as a
   server order.
@@ -136,7 +137,16 @@ Each is ported faithfully, with a comment where it lives:
   own hellos are skipped once TLS_TIME is set, and the time is compared with a random from much earlier in the
   scan. A TLS 1.3-only server therefore gets "random" or an offset, never "None returned".
 - With TLS 1.3, `clientAuth` says "optional" even when the server requires a certificate: s_client finishes
-  the handshake before the server rejects it.
+  the handshake before the server rejects it. With 1.0.2-bad, whose s_client stops at TLS 1.2, the same server
+  is "required".
+- On a TLS 1.3-only host run_server_preference never gets its second cipher (`cipher2`), so without a TLS 1.3
+  server order the TLS 1.3 suites are listed by strength and there is no `cipher_order-tls1_3`.
+- run_logjam makes its own handshake with all DH suites when run_fs left `DH_GROUP_OFFERED` empty, which it
+  does when the server has RFC 7919 groups only for TLS 1.3: LOGJAM-common_primes then names the group of
+  that TLS 1.2 key ("RFC3526/Oakley Group 14").
+- With 1.0.2-bad, `determine_optimal_proto` switches to OPENSSL2 (3.5.9) for a host that appears to support
+  TLS 1.3 only, when every s_client attempt failed. 9 old corpus reports did; the lab's TLS 1.3-only servers
+  don't trigger it and no recent report did, so testssl.go doesn't switch (yet).
 - Session resumption by ticket says "not supported" without a ticket lifetime before it looks at client
   authentication; with a lifetime and required client authentication it says the check couldn't be performed.
 - `TLS_EXTENSIONS` includes what s_client prints from the HelloRetryRequest, the CertificateRequest
@@ -180,7 +190,11 @@ Each is ported faithfully, with a comment where it lives:
    seven. The rest of the server defaults too (TLS extensions, tickets, resumption by ticket and ID with
    TLS 1.2 and 1.3, early data, certificate compression, client authentication, TLS time), identical on
    eighteen. The HTTP request too (service detection and every finding of `headerResponse`, over TLS 1.3
-   and TLS 1.2, in one connection), identical on 52 crafted answers. Next: the vulnerability probes.
+   and TLS 1.2, in one connection), identical on 52 crafted answers. All of it for both OpenSSL builds
+   testssl.sh runs with (production's 1.0.2-bad and 3.5.9, `internal/ossl`), identical on the eighteen labs
+   with each. Next: the vulnerability probes (done: heartbleed, CCS, CRIME, BREACH, fallback, opossum,
+   LOGJAM's own handshake; to do: secure renegotiation, client-initiated renegotiation, ticketbleed, ROBOT,
+   winshock).
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of

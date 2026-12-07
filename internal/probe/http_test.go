@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
 // TestHTTPGoServer sends testssl.sh's request over TLS 1.3 and over TLS 1.2 with each kind of record
@@ -40,7 +41,7 @@ func TestHTTPGoServer(t *testing.T) {
 			}
 			srv.StartTLS()
 			defer srv.Close()
-			sc := &Scan{D: NewDialer(), Target: Target{Addr: srv.Listener.Addr().String(), SNI: "example.com"}}
+			sc := &Scan{D: NewDialer(), Target: Target{Addr: srv.Listener.Addr().String(), SNI: "example.com"}, OpenSSL: ossl.OpenSSL35}
 			s := &model.Server{}
 			before := time.Now().Unix()
 			if err := sc.HTTP(context.Background(), s, HTTPOptions{UserAgent: "CertChiefBot/1.0"}); err != nil {

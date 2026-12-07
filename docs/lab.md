@@ -62,9 +62,54 @@ ffdhe2048 (RFC 7919) from testssl.sh's own hello and P-521 with its curve list, 
 X25519 and a DH group sized by the cipher.
 
 So `internal/probe` reproduces both: `Hello` is a port of `prepare_tls_clienthello` (byte for byte, testssl.sh
-uses a fixed random and fixed key shares), `OpenSSLHello` builds what OpenSSL 3.5.9's s_client sends, and
-`openssl-3.5.9-ciphers.txt` lists the suites that OpenSSL supports. `TestHellosMatchTestssl` compares both
+uses a fixed random and fixed key shares), `OpenSSLHello` builds what s_client sends, and
+`internal/ossl/ciphers-*.txt` list the suites each OpenSSL supports. `TestHellosMatchTestssl` compares both
 with hellos captured from testssl.sh (`internal/probe/testdata/hellos.txt`).
+
+## Two OpenSSL builds
+
+Production runs the image on x86_64, where testssl.sh uses its bundled OpenSSL **1.0.2-bad**
+(`/home/testssl/bin/openssl.Linux.x86_64`, 1.0.2k-dev with SSLv2, SSLv3, zlib and the old ciphers). On arm64
+(a Mac) the same image falls back to the system's **3.5.9**. So the lab runs testssl.sh with
+`docker run --platform linux/amd64` for production's results; the earlier lab results in this file are from
+3.5.9. testssl.sh uses the second OpenSSL (OPENSSL2, the image's 3.5.9) only where 1.0.2 can't: the early
+data test, and a switch for TLS 1.3-only hosts (`determine_optimal_proto`, which none of the lab servers
+trigger, see PLAN.md).
+
+`internal/ossl` describes both builds (its `HAS_*` flags, curves, default cipher list and `ciphers -V` table);
+`Scan.OpenSSL` picks one (`probecheck -openssl 1.0.2-bad|3.5.9`, default 1.0.2-bad), and `oracle` reads it
+from a report's `openssl` field. What depends on it:
+
+- **s_client's hello.** 1.0.2 has no TLS 1.3: record version 0301, its 111-suite default list without a
+  `-cipher`, the 28 curves with an ECC suite, no supported_versions or key shares, zlib unless `-no_comp`.
+  `-cipher` lists keep their order without PSK, SRP and unknown suites; nothing left means no connection.
+  `TestHellos102MatchTestssl` rebuilds 270 hellos from the s_client options that produced them.
+- **testssl.sh's own TLS 1.3 hellos that it decrypts** ("all", "all+") offer only the groups the OpenSSL can
+  derive a key with: no X25519, X448 or ML-KEM with 1.0.2, which also gets zlib certificate compression.
+  A reply in a group it can't derive stays undecrypted (`TestSockets102MatchTestssl`, `TestDecryptTLS13`).
+- **The flows.** 1.0.2's s_client never gets TLS 1.3, so `get_server_certificate` takes the TLS 1.3
+  certificates with its own hello, the certificate without SNI comes from its own TLS 1.3 hello, session
+  resumption and client authentication are TLS 1.2 (a required client certificate fails the TLS 1.2 handshake:
+  "required" where 3.5.9 says "optional"), the fallback test can use SSLv3, and CRIME uses s_client with zlib.
+- **Texts.** run_http_header's "HTTP header was repeatedly zero" names the missing X25519/X448 curves, and
+  an unexpected fallback result is MEDIUM with 1.0.2 (its `ssl23_write` reports any failed handshake) but WARN
+  with 3.5.9.
+
+For the TLS 1.2 handshakes testssl.go completes itself (resumption, client authentication, tickets), the hello
+offers 1.0.2's default suites and curves in its order, but only those it implements (AES-GCM, ChaCha20,
+AES-CBC; P-256, P-384, P-521). A server that would pick a binary or brainpool curve from the full list picks
+one of those instead; no host in the corpus offers such curves.
+
+**How the 1.0.2 hellos were captured.** The proxy (`cmd/hellolog`) logs every hello but not which command
+sent it. So: a full scan with `--openssl` pointing to a wrapper script that logs each command line
+(`fullw.sh`, logs in `ocmd/`), then those commands replayed one by one inside the amd64 image against a
+local proxy (`replay/run.sh` with a linux build of hellolog), giving each hello its command. The 1.0.2
+socket hellos come from the proxy logs of the full amd64 scans (`full64t.sh`).
+
+**Result.** With 1.0.2-bad, `probecheck` matches testssl.sh's amd64 reports of all 18 server-defaults labs
+(protocols, ciphers and their order, forward secrecy, server defaults, HTTP headers, vulnerabilities but the
+probes not ported yet), with 3.5.9 the arm64 ones, and the vulnerability labs with 1.0.2 differ only in
+`HTTP_headerTime`, the Date of a live server.
 
 ## Forward secrecy (run_fs)
 
@@ -206,8 +251,9 @@ The new hellos (`determine_tls_extensions`, the compression hellos with their sh
 directory, each server with the proxy on the next port.
 
 **When Cert Chief's testssl.sh image gets a different OpenSSL, these have to follow:** capture new hellos with
-the proxy, regenerate the cipher list (the command is in its header), update `osslSupportedCurves`
-(`internal/probe/fs.go`, from `openssl list -tls1_2 -tls-groups` and `-tls1_3`), and compare.
+the proxy, add a `Build` to `internal/ossl` (flags from the image's `--debug` banner, the cipher list with the
+command in the table's header), update `osslSupportedCurves` (`internal/probe/fs.go`, from
+`openssl list -tls1_2 -tls-groups` and `-tls1_3`), and compare.
 
 ## The HTTP request (run_http_header and the header checks)
 

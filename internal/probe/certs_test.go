@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ocsp"
 
 	"github.com/chieftools/testssl.go/internal/model"
+	"github.com/chieftools/testssl.go/internal/ossl"
 	"github.com/chieftools/testssl.go/internal/testcert"
 )
 
@@ -40,7 +41,7 @@ func TestCertsGoServer(t *testing.T) {
 
 	d := NewDialer()
 	d.Timeout = 5 * time.Second
-	sc := &Scan{D: d, Target: Target{Addr: addr, SNI: "example.com"}}
+	sc := &Scan{D: d, Target: Target{Addr: addr, SNI: "example.com"}, OpenSSL: ossl.OpenSSL35}
 	s := &model.Server{}
 	if err := sc.Ciphers(context.Background(), s); err != nil {
 		t.Fatal(err)
