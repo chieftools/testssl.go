@@ -49,13 +49,19 @@ type ScanResult struct {
 type Report struct {
 	Invocation string
 	At         string
+	// Version is testssl.sh's version, trimmed; RawVersion as written ("3.3dev ", with the empty git revision).
 	Version    string
+	RawVersion string
 	OpenSSL    string
 	StartTime  string
-	ScanTime   json.Number
-	Results    []ScanResult
+	// ScanTime is the duration in seconds, empty for a scan that was interrupted ("Scan interrupted").
+	ScanTime json.Number
+	Results  []ScanResult
 	// Loose findings that are not tied to an IP address, like DNS_HTTPS_rrecord.
 	Loose []Finding
+	// ClientProblems are the "clientProblem1", "clientProblem2", ... warnings before the banner, like
+	// engine_problem.
+	ClientProblems []Finding
 }
 
 // Decode parses a report, which may be gzip or zlib compressed (the way Cert Chief stores them).
@@ -79,13 +85,17 @@ func Decode(b []byte) (*Report, error) {
 		}
 	}
 
+	var problems map[string]json.RawMessage
+	if err := json.Unmarshal(b, &problems); err != nil {
+		return nil, err
+	}
 	var raw struct {
 		Invocation string            `json:"Invocation"`
 		At         string            `json:"at"`
 		Version    string            `json:"version"`
 		OpenSSL    string            `json:"openssl"`
 		StartTime  string            `json:"startTime"`
-		ScanTime   json.Number       `json:"scanTime"`
+		ScanTime   json.RawMessage   `json:"scanTime"`
 		ScanResult []json.RawMessage `json:"scanResult"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
@@ -93,8 +103,22 @@ func Decode(b []byte) (*Report, error) {
 	}
 
 	rep := &Report{
-		Invocation: raw.Invocation, At: raw.At, Version: strings.TrimSpace(raw.Version),
-		OpenSSL: raw.OpenSSL, StartTime: raw.StartTime, ScanTime: raw.ScanTime,
+		Invocation: raw.Invocation, At: raw.At, Version: strings.TrimSpace(raw.Version), RawVersion: raw.Version,
+		OpenSSL: raw.OpenSSL, StartTime: raw.StartTime,
+	}
+	if len(raw.ScanTime) > 0 && raw.ScanTime[0] != '"' {
+		rep.ScanTime = json.Number(raw.ScanTime)
+	}
+	for i := 1; ; i++ {
+		msg, ok := problems[fmt.Sprintf("clientProblem%d", i)]
+		if !ok {
+			break
+		}
+		var list []Finding
+		if err := json.Unmarshal(msg, &list); err != nil {
+			return nil, fmt.Errorf("clientProblem%d: %w", i, err)
+		}
+		rep.ClientProblems = append(rep.ClientProblems, list...)
 	}
 	for _, msg := range raw.ScanResult {
 		var fields map[string]json.RawMessage

@@ -18,6 +18,7 @@ import (
 	"github.com/chieftools/testssl.go/internal/report"
 
 	"github.com/chieftools/testssl.go/internal/ossl"
+	"github.com/chieftools/testssl.go/internal/rating"
 )
 
 var (
@@ -189,25 +190,7 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 		}
 	}
 
-	vuln := func(id string) bool {
-		f, ok := sr.Get("vulnerabilities", id)
-		return ok && strings.HasPrefix(f.Finding, "VULNERABLE")
-	}
-	s.Heartbleed = vuln("heartbleed")
-	s.CCSInjection = vuln("CCS")
-	s.Ticketbleed = vuln("ticketbleed")
-	s.ROBOT = vuln("ROBOT")
-	s.CRIME = vuln("CRIME_TLS")
-	s.DROWN = vuln("DROWN")
-	s.RC4Offered = vuln("RC4")
-	s.InsecureRenego = vuln("secure_renego")
-	if f, ok := sr.Get("vulnerabilities", "BEAST"); ok && strings.Contains(f.Finding, "no higher protocols as mitigation") {
-		s.BEASTUnmitigated = true
-	}
-	s.POODLE = vuln("POODLE_SSL")
-	if f, ok := sr.Get("vulnerabilities", "fallback_SCSV"); ok && strings.Contains(f.Finding, "vulnerable to POODLE SSL") {
-		s.POODLE = true
-	}
+	rating.Facts(s, sr.Sections["vulnerabilities"])
 	return s
 }
 

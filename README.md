@@ -4,16 +4,25 @@ A Go reimplementation of [testssl.sh](https://github.com/testssl/testssl.sh) for
 the same JSON report as testssl.sh 3.3dev while using as few connections and as little CPU as possible: one
 static binary in which the network, not the CPU, is the bottleneck.
 
-**Status:** groundwork. What exists is the report format, the testssl.sh data files, the server model, ports
-of the rating, the cipher categories, forward secrecy, the server defaults (session handling and
-certificates), the vulnerability checks and the client simulations, and the tooling that
-checks all of it against real testssl.sh reports. The probe engine measures protocols, cipher suites,
-cipher order, what run_fs reports (curves, KEMs, groups, signature algorithms), the certificates
-(chains, OCSP staples, SCTs, the certificate without SNI) and the rest of the server defaults (TLS
-extensions, session resumption, early data, certificate compression, client authentication), the HTTP
-request with its header checks, the vulnerability probes, the protocols section's answers (NPN, ALPN, QUIC)
-and the client simulations, identical to testssl.sh on the lab servers (see [docs/lab.md](docs/lab.md));
-there is no `testssl-go` command yet.
+**Status:** `testssl-go` scans a server and writes testssl.sh's JSON report (`--jsonfile-pretty`), byte
+for byte in the same format, with the options Cert Chief passes. On the lab servers its reports are
+identical to testssl.sh 3.3dev's with both OpenSSL builds (see [docs/lab.md](docs/lab.md)), 5 to 8 times
+faster there, with about 0.15 s of CPU per scan (testssl.sh: 47 s median in production). Every section is
+also derived from real testssl.sh reports and checked against Cert Chief's corpus
+([docs/corpus.md](docs/corpus.md)). Not done yet: servers that only
+speak TLS 1.0 or 1.1 (testssl-go ends with a `scanProblem` there), servers with the 128-suite limit, and an
+HTML report like testssl.sh's (`--htmlfile` writes a plain rendering of the findings). See
+[docs/PLAN.md](docs/PLAN.md).
+
+```sh
+go build ./cmd/testssl-go
+DAYS2WARN1=14 DAYS2WARN2=7 ./testssl-go --jsonfile-pretty out.json --htmlfile out.html --overwrite \
+    --assume-http --openssl-timeout 20 --user-agent 'Example/1.0' --nodns none --hints \
+    --ip 192.0.2.1 example.com:443
+```
+
+testssl-go makes no DNS queries, so `--nodns none` and `--ip` are required. `--openssl-build 3.5.9`
+reproduces the image's OpenSSL 3.5.9 instead of the bundled 1.0.2-bad. Other testssl.sh options are refused.
 
 ## How it works
 
@@ -45,7 +54,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | Path | What |
 |---|---|
 | `upstream/` | testssl.sh's `etc/` data files (embedded) and the script itself (source of generated lists) |
-| `internal/report` | reading (and later writing) the testssl.sh JSON report |
+| `internal/report` | reading and writing the testssl.sh JSON report, byte for byte like testssl.sh |
 | `internal/ciphers` | `cipher-mapping.txt` |
 | `internal/model` | what is known about a server |
 | `internal/rating` | the rating section, port of `run_rating` and the grade caps |
@@ -58,6 +67,9 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/probe` | the network side: testssl.sh's and OpenSSL 3.5.9's ClientHellos, the reply parser, TLS 1.3 decryption with testssl.sh's static keys, a Dialer with delay and retries, and the scans |
 | `internal/testcert` | test tooling: a CA and the certificates it issues |
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report, and upgrade old reports to current texts (`drift.go`) |
+| `internal/scan` | a whole scan: the probes in the order their facts are needed, each section as soon as it's final |
+| `cmd/testssl-go` | the command: Cert Chief's testssl.sh options, the report written as the scan goes |
+| `cmd/reportdiff` | compare two reports section by section, for the lab and for shadow mode |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |
 | `cmd/probecheck` | scan a lab server and compare the model with a testssl.sh report of it |
 | `cmd/hellolog` | lab proxy: counts connections and logs every ClientHello |

@@ -518,3 +518,39 @@ a line in its body. The four servers' full reports are identical in both builds,
 
 The two spaces come from `$check_patches`, which begins with one; only the OK findings carry the CVE and
 CWE.
+
+## Whole reports (testssl-go)
+
+`ccrun.sh` in the scratch directory scans all 26 lab servers (labs 1 to 18, the client simulation lab and the
+protolab) with Cert Chief's options (`-e DAYS2WARN1=14 -e DAYS2WARN2=7
+--jsonfile-pretty --htmlfile --overwrite --assume-http --openssl-timeout 20 --user-agent … --nodns none
+--hints --ip 127.0.0.1 host:port`, and no `--quiet` or `--warnings`): testssl.sh in the image pinned by
+digest (amd64 for 1.0.2-bad, arm64 for 3.5.9), then testssl-go with the same arguments and
+`--openssl-build`. `cmd/reportdiff` compares the two reports of each server: every scan result field and
+every section, finding by finding in order, only the text of `HTTP_clock_skew` and `HTTP_headerTime` left
+out.
+
+| Servers | 1.0.2-bad | 3.5.9 |
+|---|---|---|
+| labs 1 to 18, client simulation lab 0 to 2, protolab 2 | identical (22) | identical (22) |
+| protolab 0 (QUIC server) | QUIC only | QUIC only |
+| protolab 1 and 4 (TLS 1.1 and TLS 1.0 only) | `scanProblem` | `scanProblem` |
+| protolab 3 (128-suite proxy) | 94 differences | 94 differences |
+
+- **Protolab 0:** testssl.sh in Docker can't reach the QUIC server (UDP doesn't cross Docker's host network,
+  see above). testssl-go, run natively, gets "offered", as native testssl.sh does.
+- **Protolab 1 and 4 (TLS 1.0/1.1-only):** testssl-go stops at the HTTP request: it can't complete a TLS 1.0 or
+  1.1 handshake yet. The report it leaves is valid: the loose finding `scanProblem` FATAL with the reason,
+  no scan result, and "Scan interrupted".
+- **Protolab 3:** the 128-suite gap.
+
+Scan times, 4 scans at a time against s_servers that serve one connection at a time:
+
+| | testssl.sh, median | testssl-go, median | testssl-go, CPU |
+|---|---|---|---|
+| 1.0.2-bad (amd64 image, emulated) | 81.5 s | 10 s | about 0.15 s |
+| 3.5.9 (arm64 image) | 55.5 s | 10 s | about 0.15 s |
+
+testssl-go's time is waiting, not CPU: on lab 6 everything up to the service takes under a second, QUIC
+3 s (QUIC_WAIT, with no QUIC server) and the vulnerability probes 10 s. Which of those probes' waits could be
+shortened without changing a result is for later.
