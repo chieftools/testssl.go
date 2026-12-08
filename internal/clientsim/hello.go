@@ -19,6 +19,7 @@ type Hello struct {
 	SigAlgs     []uint16
 	HasSNI      bool
 	Compression []byte
+	Extensions  []uint16 // extension types, client order, GREASE removed
 }
 
 var errShort = errors.New("clienthello too short")
@@ -51,6 +52,9 @@ func ParseHello(hexBytes string) (*Hello, error) {
 	ext := r.sub(int(r.u16()))
 	for ext.len() >= 4 {
 		typ, data := ext.u16(), ext.sub(int(ext.u16()))
+		if !isGREASE(typ) {
+			h.Extensions = append(h.Extensions, typ)
+		}
 		switch typ {
 		case 0:
 			h.HasSNI = true

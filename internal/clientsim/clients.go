@@ -1,5 +1,6 @@
-// Package clientsim holds the simulated clients of testssl.sh (etc/client-simulation.txt) and predicts what a
-// server negotiates with each of them from the server model.
+// Package clientsim holds the simulated clients of testssl.sh (etc/client-simulation.txt), works out which of
+// their hellos to replay against a server (the others follow from those that offered the same, see Simulate),
+// and writes the browserSimulations section.
 package clientsim
 
 import (

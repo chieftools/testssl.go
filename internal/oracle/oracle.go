@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/chieftools/testssl.go/internal/ciphers"
+	"github.com/chieftools/testssl.go/internal/clientsim"
 	"github.com/chieftools/testssl.go/internal/model"
 	"github.com/chieftools/testssl.go/internal/report"
 
@@ -65,6 +66,7 @@ func FromScanResult(sr *report.ScanResult) *model.Server {
 	}
 
 	readProtocolAnswers(s, sr)
+	readClientSims(s, sr)
 
 	for _, f := range sr.Sections["serverPreferences"] {
 		m := cipherID.FindStringSubmatch(f.ID)
@@ -421,5 +423,24 @@ func readProtocolAnswers(s *model.Server, sr *report.ScanResult) {
 				rest = rest[len(p):]
 			}
 		}
+	}
+}
+
+// readClientSims reads the browserSimulations section back into the answers of the simulated clients. Clients
+// whose finding doesn't parse (older 3.3dev commits didn't show the key exchange) are left out.
+func readClientSims(s *model.Server, sr *report.ScanResult) {
+	for _, f := range sr.Sections["browserSimulations"] {
+		short, ok := strings.CutPrefix(f.ID, "clientsimulation-")
+		if !ok {
+			continue
+		}
+		a, ok := clientsim.ParseFinding(f.Finding)
+		if !ok {
+			continue
+		}
+		if s.ClientSims == nil {
+			s.ClientSims = map[string]model.ClientAnswer{}
+		}
+		s.ClientSims[short] = a
 	}
 }

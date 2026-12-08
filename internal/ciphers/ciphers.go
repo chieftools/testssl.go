@@ -13,8 +13,9 @@ import (
 
 // Cipher is one line of cipher-mapping.txt.
 type Cipher struct {
-	// Code is the cipher suite code as testssl.sh writes it in finding IDs and texts: lower case hex without
-	// "0x", a leading 00 byte dropped ("x0a" for 0x00,0x0A, "xc02f" for 0xC0,0x2F, "x0700c0" for SSLv2).
+	// Code is the cipher suite code as testssl.sh writes it in finding IDs and texts, without the "x" those
+	// put before it: lower case hex, a leading 00 byte dropped ("0a" for 0x00,0x0A, "c02f" for 0xC0,0x2F,
+	// "0700c0" for SSLv2).
 	Code     string
 	Bytes    []byte
 	OpenSSL  string

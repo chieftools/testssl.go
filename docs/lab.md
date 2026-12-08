@@ -355,6 +355,55 @@ Two gaps showed up besides:
   anonymous suites (AECDH) as key agreement with the certificate, a HIGH finding testssl.sh doesn't make; its
   certificate handshakes offer only `aRSA:eRSA:aDSS:aDH:aECDH:aECDSA`. Fixed.
 
+## Client simulation (run_client_simulation)
+
+run_client_simulation replays the recorded ClientHello of each of the 33 current clients of
+`etc/client-simulation.txt` (`client_simulation_sockets`: the server name replaced, a HelloRetryRequest
+answered with testssl.sh's own key share) and shows the protocol, suite and key exchange the server picked.
+`Scan.ClientSim` replays the same bytes, but only as many as `clientsim.Simulate` needs:
+
+- **No common protocol, or no suite the server accepts with it:** "No connection" without asking.
+- **The suite:** a server picks it from the suites the client offers, so it depends only on those the
+  server accepts with that protocol: as a set when the server has its own order (and then only its first
+  choice among them matters), only the first when the client's order decides, and the whole list for
+  servers that prioritize ChaCha (BoringSSL's equal preference groups let the client's order decide within
+  a group). Clients with the same suites get the same suite.
+- **The group:** picked independently of the suite, from the client's groups (ECDHE) or key shares (TLS
+  1.3). A replayed client's group stands for any client with the same groups. Beyond that `Simulate` learns
+  how the server picks from what it picked so far: the client's first group, or a ranking of its own. It
+  predicts a group only where every explanation the replies leave open agrees, and never one that would
+  need a HelloRetryRequest. The replays the suites need check those predictions on the way.
+- **Clients that speak only for themselves:** a client whose groups lack the curve of the server's ECDSA
+  certificate (up to TLS 1.2 some servers then refuse it, others don't); a protocol the client allows only
+  in its legacy version, not in supported_versions (servers that know TLS 1.3 refuse it, older ones
+  negotiate it); Java 11.0.2, which some servers give TLS 1.2 where every other TLS 1.3 client gets TLS 1.3.
+  A reply that fails, or that brings another protocol than expected, also speaks only for clients with
+  exactly the same offer.
+
+Against the corpus, with testssl.sh's answers standing in for the replays (`-section clientsim`), every
+section comes out as testssl.sh wrote it, spaces included, except 5 scans in which testssl.sh's own results
+were flaky (`TLS1_3: unexpected results`, a single client without a connection): 9.4 handshakes per server
+instead of 33.
+
+The labs:
+
+| Lab | Handshakes (of 33) | testssl.sh and testssl.go |
+|---|---|---|
+| labs 1 to 18 (full reports with 1.0.2-bad, `-c` with 3.5.9) | 4 to 17 | identical, HelloRetryRequests included (X448 for the OpenSSL clients on lab 4) |
+| `cslab.sh`: TLS 1.2 DHE with the RFC 7919 ffdhe2048 parameters, ECDHE with P-384 | 5 | identical, "2048 bit DH  (ffdhe2048)" |
+| `cslab.sh`: TLS 1.3 only with `-groups ffdhe3072:ffdhe2048` | 7 | identical: a HelloRetryRequest for ffdhe2048 for the clients offering it, "No connection" for the rest |
+| `cslab.sh`: DHE with the 4096 bit RFC 3526 group, server order, TLS 1.0 to 1.2 | 5 | identical, "4096 bit DH" without a name, and the clients' DH limits |
+| the protolab | 5 to 10 | identical, except the 128-suite proxy (the known gap: the model misses TLS 1.2 there, so the TLS 1.2-only clients get "No connection" without being asked) |
+
+The TLS 1.1-only s_server of the protolab is where the legacy version rule came from: Java 17 and OpenSSL
+1.1.1 list only TLS 1.3 and 1.2 in supported_versions, and OpenSSL 3.5 refuses them, while a TLS 1.1 answer
+from another client had stood in for them.
+
+Pinning the image for both builds: the tag's digest is a multi-arch index, which OrbStack won't pull a
+second time for another platform ("cannot overwrite digest"). `docker buildx imagetools inspect` lists the
+per-platform manifests (each `Name:` comes before its `Platform:`), and pulling the linux/amd64 one by digest
+gives the same commit with 1.0.2-bad.
+
 ## Vulnerability probes (run_vulnerabilities)
 
 `vulns.Needs` says which checks of a server need a connection; `Scan.Vulns` makes them

@@ -66,26 +66,25 @@ These are estimates, to be replaced by measurements once the probe engine exists
 | Certificates, resumption, no-SNI, HTTP | ~25 | ~9–26 | measured in the lab: certificates take the same handshakes as testssl.sh (7–14), minus its SSLv3 retries; the other server defaults (extensions, ticket, resumption, early data, compression, client auth, TLS time) 1–8 more, as most facts come from handshakes made anyway. The HTTP request takes 1 connection where testssl.sh takes 3 (service detection, then run_http_header's background and foreground request) and a 4th for HPKP's chain |
 | Protocol answers, drafts, pretest, NPN, ALPN, QUIC | ~20 | ~8–11 | measured in the lab: run_protocols' hellos for the protocols not offered and its two TLS 1.3 draft hellos, as testssl.sh; NPN from the pretest's reply where testssl.sh asks s_client again; ALPN by elimination, one handshake per protocol the server selects and one more, where testssl.sh makes 13 |
 | Vulnerabilities | ~30 | ~5–7 | measured on the corpus: 7.3 probes per server (`vulns.Needs`), the other checks follow from the model. Both renegotiation checks share one connection, where testssl.sh makes two |
-| Client simulation | 33 | ~3–5 | predicted, a few real handshakes to verify, see below |
-| **Total** | **~235** | **~55–85** | |
+| Client simulation | 33 | ~5–17 | measured on the corpus and in the lab: one replayed hello per distinct offer of suites, and per distinct offer of groups the server's replies so far don't decide; 9.4 on average, see below |
+| **Total** | **~235** | **~60–95** | |
 
 ## Client simulation
 
-`internal/clientsim` predicts what each of the 33 clients negotiates. It works from the recorded ClientHello
-bytes, which is what testssl.sh actually sends, combined with the server's protocols, cipher order and groups.
-Against the corpus, 97.6% of 78,507 client simulations match testssl.sh exactly, and 98.3% get protocol and
-cipher right. The misses fall into a few groups:
+testssl.sh replays the recorded ClientHello of each of the 33 current clients of `client-simulation.txt` and
+shows what the server picked. A first attempt predicted every client from the model; against the corpus that
+got 97.6% of the clients right, but only 72% of the reports, because the model doesn't say how a server picks
+the TLS 1.3 suite or the group (BoringSSL-style servers pick AES-128 over a client's AES-256 preference,
+others rank P-384 above P-256, and so on).
 
-- **TLS 1.3 servers testssl.sh reports as having no cipher order still have one.** BoringSSL- and s2n-style
-  servers pick AES-128-GCM over a client's AES-256 preference. About 600 misses. The probe engine can measure
-  this with two TLS 1.3 probes, a fact testssl.sh doesn't report.
-- **DH group for clients without ffdhe groups.** The server falls back to its default group, often a different
-  size. About 110 misses. Also a measurable fact.
-- **Client quirks**, e.g. Java 11's TLS 1.3 against Google servers. About 100 misses.
-- **Flaky protocol detection in testssl.sh** (`TLS1_3: unexpected results`).
-
-Proposal: predict all clients, and do real handshakes for a few canary clients chosen to cover the distinct
-hello families. If a canary disagrees with its prediction, replay all clients for that server.
+`clientsim.Simulate` replays instead, but no more hellos than it needs. A server picks the suite from the
+suites the client offers and the group from the groups it offers, independently, so a client's suite can
+come from any replayed client offering the same suites (as a set where the server has its own order), and
+its group from any offering the same groups. On top of that it learns from the replies how the server ranks
+groups, and predicts a group only where that is certain. A few clients always speak for themselves (see
+docs/lab.md). With testssl.sh's answers standing in for the server, every section of the corpus comes out
+as testssl.sh wrote it, except five flaky testssl.sh scans, with 9.4 handshakes per server instead of 33; the
+labs are identical with both builds.
 
 ## Quirks of testssl.sh found so far
 
@@ -215,7 +214,7 @@ Each is ported faithfully, with a comment where it lives:
    findings are derived from the certificates themselves, chain of trust included, against the root stores
    testssl.sh ships. The rating's certificate caps and key score, and DROWN's RSA fingerprint, come from
    the same code (`serverdefaults.Rating`), so the model holds only the certificates as sent and the
-   revocation lookups. Client simulation predictor at 97.6%. Next: the probe engine.
+   revocation lookups. Client simulation from replayed hellos (below). Next: the probe engine.
 2. **Probe engine** against lab targets (in progress, see docs/lab.md). Protocols (SSLv2 to TLS 1.3), cipher
    suites per protocol with their key exchange, and the cipher order are done, identical to testssl.sh on
    three lab servers. The rest of `run_fs` is done too (curves, KEMs, RFC 7919 groups, signature
@@ -231,7 +230,8 @@ Each is ported faithfully, with a comment where it lives:
    request to port 80). The pretest, protocols (with NPN, ALPN and QUIC) and serverPreferences sections are
    derived from the model (100% of the corpus) and measured (`Scan.Protocols`, `Scan.QUIC`), identical on
    the eighteen labs and five more for downgrades, NPN, ALPN, QUIC and the 128-suite limit, with each build.
-   Known gaps: servers with the 128-suite limit (`Ciphers` starts with longer hellos and misses TLS 1.2
+   Client simulation too (`Scan.ClientSim`, 9.4 replayed hellos per server instead of 33), identical on the
+   corpus and on 26 labs with each build (the 128-suite proxy aside, below). Known gaps: servers with the 128-suite limit (`Ciphers` starts with longer hellos and misses TLS 1.2
    there; no server of the corpus has the limit), and TLS 1.0 and 1.1 handshakes, which aren't completed
    yet.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses

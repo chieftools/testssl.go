@@ -113,6 +113,21 @@ type OfferedCipher struct {
 //
 // Everything testssl.sh says about the certificate itself (key, signature, names, trust, expiry) is derived
 // from DER by internal/serverdefaults; only what the handshakes and lookups showed is kept here.
+// ClientAnswer is what the server negotiated with a simulated client.
+type ClientAnswer struct {
+	Connects bool
+	Version  uint16 // 0x0303 for TLS 1.2
+	Cipher   string // see ciphers.Cipher.Code
+	Kx       ClientKx
+}
+
+// ClientKx is the key exchange of a simulated client's handshake, as testssl.sh shows it.
+type ClientKx struct {
+	Kind  string // "ECDH", "DH", "KEM", or "" for none (no forward secrecy)
+	Bits  int
+	Group string // "X25519", "P-256", "ffdhe2048", "X25519MLKEM768"; "" for DH parameters of no RFC 7919 group
+}
+
 type Cert struct {
 	// Revoked and RevocationIssue are the results of looking up the CRL and OCSP URIs (testssl.sh does that
 	// with --phone-out only): revoked, or the problem the lookup ran into.
@@ -246,6 +261,10 @@ type Server struct {
 	ALPN []string
 	// QUIC is how a QUIC handshake went (run_protocols' sub_quic, for HTTP only).
 	QUIC QUICResult
+
+	// ClientSims are what the server negotiated with testssl.sh's simulated clients, by short name
+	// ("chrome_101_win10"), nil when client simulation didn't run.
+	ClientSims map[string]ClientAnswer
 
 	// HTTP is the answer to testssl.sh's HTTP request, nil when it wasn't made (no HTTP service, or a
 	// required client certificate).

@@ -61,7 +61,7 @@ func (sc *Scan) quic(ctx context.Context) model.QUICResult {
 
 // connectedUDP is a connected UDP socket, as s_client uses, as a net.PacketConn. It exposes no more than
 // net.PacketConn, so quic-go doesn't use the socket's message functions, which can't name an address on a
-// connected socket. Reads skip the errors of ICMP port unreachable messages, as OpenSSL does.
+// connected socket. Reads and writes skip the errors of ICMP port unreachable messages, as OpenSSL does.
 type connectedUDP struct{ c *net.UDPConn }
 
 func (u connectedUDP) ReadFrom(b []byte) (int, net.Addr, error) {
@@ -73,11 +73,20 @@ func (u connectedUDP) ReadFrom(b []byte) (int, net.Addr, error) {
 		return n, u.c.RemoteAddr(), err
 	}
 }
-func (u connectedUDP) SetReadBuffer(n int) error                 { return u.c.SetReadBuffer(n) }
-func (u connectedUDP) SetWriteBuffer(n int) error                { return u.c.SetWriteBuffer(n) }
-func (u connectedUDP) WriteTo(b []byte, _ net.Addr) (int, error) { return u.c.Write(b) }
-func (u connectedUDP) Close() error                              { return u.c.Close() }
-func (u connectedUDP) LocalAddr() net.Addr                       { return u.c.LocalAddr() }
-func (u connectedUDP) SetDeadline(t time.Time) error             { return u.c.SetDeadline(t) }
-func (u connectedUDP) SetReadDeadline(t time.Time) error         { return u.c.SetReadDeadline(t) }
-func (u connectedUDP) SetWriteDeadline(t time.Time) error        { return u.c.SetWriteDeadline(t) }
+func (u connectedUDP) SetReadBuffer(n int) error  { return u.c.SetReadBuffer(n) }
+func (u connectedUDP) SetWriteBuffer(n int) error { return u.c.SetWriteBuffer(n) }
+
+// WriteTo ignores ECONNREFUSED too: the kernel reports a pending ICMP error on whichever call comes next.
+func (u connectedUDP) WriteTo(b []byte, _ net.Addr) (int, error) {
+	n, err := u.c.Write(b)
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return len(b), nil
+	}
+	return n, err
+}
+
+func (u connectedUDP) Close() error                       { return u.c.Close() }
+func (u connectedUDP) LocalAddr() net.Addr                { return u.c.LocalAddr() }
+func (u connectedUDP) SetDeadline(t time.Time) error      { return u.c.SetDeadline(t) }
+func (u connectedUDP) SetReadDeadline(t time.Time) error  { return u.c.SetReadDeadline(t) }
+func (u connectedUDP) SetWriteDeadline(t time.Time) error { return u.c.SetWriteDeadline(t) }

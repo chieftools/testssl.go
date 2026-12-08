@@ -28,7 +28,12 @@ compares only reports from after the last upstream change that matters here (e86
 | Vulnerabilities section (`-section vulns`) | 2,369 of 2,379 (99.58%) | 1,057 of 1,059 (99.81%) |
 | Pretest and protocols, NPN, ALPN and QUIC included (`-section protocols`) | 2,379 of 2,379 (100%) | 1,059 of 1,059 (100%) |
 | Server preferences (`-section preferences`) | 2,379 of 2,379 (100%), with the wording change of 78ecf53b upgraded | 1,059 of 1,059 (100%) |
-| Client simulations, per client (`-section clientsim`) | 76,637 of 78,507 (97.6%) | |
+| Client simulations, replayed with the report's answers (`-section clientsim`) | 1,058 of 1,063 with key exchanges (99.53%), 9.39 handshakes each | 1,054 of 1,059 (99.53%), 9.40 handshakes each |
+
+Client simulations: the 5 differences are scans in which testssl.sh's own results were flaky (`TLS1_3:
+unexpected results` or a failed connection, while the client simulations got TLS 1.3; one client without a
+connection among others with the same offer). Older 3.3dev commits didn't show the key exchange, so their
+reports can't stand in for a server and are left out.
 
 Of the 4 rating differences, 3 are TLS 1.3 grade warnings or protocol scores caused by a failed probe in
 testssl.sh that leaves no trace in the report, see the comments in `internal/oracle`. The fourth is a broken

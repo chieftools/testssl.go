@@ -36,7 +36,6 @@ func main() {
 	since := flag.String("since", "", "only reports started at or after this date (2006-01-02), to leave out reports of an older 3.3dev")
 	section := flag.String("section", "rating", "section to check (rating, ciphers, fs, serverdefaults, clientsim, vulns, protocols, preferences)")
 	examples := flag.Int("examples", 3, "examples to show per mismatching ID")
-	groups := flag.String("groups", "keyshare", "clientsim: how servers pick the group (keyshare, supported)")
 	flag.Parse()
 	if *dir == "" || (*section != "rating" && *section != "ciphers" && *section != "fs" && *section != "serverdefaults" && *section != "clientsim" && *section != "vulns" && *section != "protocols" && *section != "preferences") {
 		flag.Usage()
@@ -69,40 +68,30 @@ func main() {
 			var got []report.Finding
 			m := oracle.FromScanResult(sr)
 			if *section == "clientsim" {
-				want = normalize(sr.Sections["browserSimulations"])
-				gc := clientsim.FirstKeyShare
-				if *groups == "supported" {
-					gc = clientsim.FirstSupported
+				// The report's answers stand in for the handshakes: Simulate has to work out every
+				// client's answer from the ones it replays, and the section has to come out as written.
+				want = sr.Sections["browserSimulations"]
+				truth := m.ClientSims
+				clients := clientsim.Clients(m.Service)
+				if len(truth) == 0 || len(truth) != len(want) || len(clients) != len(want) {
+					// older 3.3dev commits: no key exchange in the findings, or another client list
+					skipped++
+					continue
 				}
-				present := map[string]bool{}
-				known := map[string]bool{}
-				for _, c := range clientsim.All() {
-					known["clientsimulation-"+c.Short] = true
-				}
-				// clients that were removed from client-simulation.txt since the report was made can't be compared
-				kept := want[:0]
-				for _, f := range want {
-					if known[f.ID] {
-						present[f.ID] = true
-						kept = append(kept, f)
+				answers, n, err := clientsim.Simulate(clients, m, func(c clientsim.Client) (clientsim.Answer, error) {
+					a, ok := truth[c.Short]
+					if !ok {
+						return a, fmt.Errorf("no answer for %s", c.Short)
 					}
+					return a, nil
+				})
+				if err != nil {
+					skipped++
+					continue
 				}
-				want = kept
-				for _, c := range clientsim.All() {
-					if id := "clientsimulation-" + c.Short; present[id] {
-						got = append(got, report.Finding{ID: id, Severity: "INFO", Finding: clientsim.Predict(c, m, gc).Finding(m)})
-					}
-				}
-				got = normalize(got)
-				// Older 3.3dev commits didn't show the key exchange, compare like with like
-				for i := range got {
-					for _, w := range want {
-						if w.ID == got[i].ID && w.Finding != "No connection" && len(strings.Fields(w.Finding)) == 2 {
-							got[i].Finding = firstN(got[i].Finding, 2)
-						}
-					}
-				}
-				tallyClients(want, got)
+				replays += n
+				m.ClientSims = answers
+				got = clientsim.Findings(m)
 			} else if *section == "fs" {
 				want = sr.Sections["fs"]
 				if len(want) == 0 {
@@ -187,7 +176,8 @@ func main() {
 	}
 
 	if *section == "clientsim" {
-		printClients()
+		fmt.Printf("handshakes: %.2f per scan result, %d scan results skipped (older client list or findings)\n",
+			float64(replays)/float64(max(results, 1)), skipped)
 	}
 	if *section == "vulns" {
 		total := 0
@@ -216,7 +206,7 @@ func main() {
 	}
 }
 
-var clientTotal, clientExact, clientProtoCipher int
+var replays, skipped int
 
 // probes counts per check how many servers need a dedicated probe for it (section vulns).
 var probes = map[string]int{}
@@ -228,39 +218,6 @@ func sortedByCount(m map[string]int) []string {
 	}
 	sort.Slice(keys, func(i, j int) bool { return m[keys[i]] > m[keys[j]] || m[keys[i]] == m[keys[j]] && keys[i] < keys[j] })
 	return keys
-}
-
-// tallyClients counts per simulated client how often the prediction is exact, and how often protocol and
-// cipher are right (the key exchange group is harder to predict without knowing the server's group order).
-func tallyClients(want, got []report.Finding) {
-	g := map[string]string{}
-	for _, f := range got {
-		g[f.ID] = f.Finding
-	}
-	for _, w := range want {
-		clientTotal++
-		p := g[w.ID]
-		if p == w.Finding {
-			clientExact++
-		}
-		if firstN(p, 2) == firstN(w.Finding, 2) {
-			clientProtoCipher++
-		}
-	}
-}
-
-func firstN(s string, n int) string {
-	f := strings.Fields(s)
-	if len(f) > n {
-		f = f[:n]
-	}
-	return strings.Join(f, " ")
-}
-
-func printClients() {
-	fmt.Printf("client simulations: %d, exact %d (%.1f%%), protocol+cipher right %d (%.1f%%)\n", clientTotal,
-		clientExact, 100*float64(clientExact)/float64(max(clientTotal, 1)),
-		clientProtoCipher, 100*float64(clientProtoCipher)/float64(max(clientTotal, 1)))
 }
 
 func normalize(fs []report.Finding) []report.Finding {

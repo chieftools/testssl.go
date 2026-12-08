@@ -1,7 +1,8 @@
 // Command probecheck scans a lab server with the probe engine and compares the result with a testssl.sh
 // report of the same server: the model rebuilt from it (protocols, cipher suites per protocol in order,
 // their key exchange, the cipher order), the pretest, protocols (NPN, ALPN and QUIC included) and
-// serverPreferences sections, the fs section, serverDefaults, the service and headerResponse.
+// serverPreferences sections, the fs section, serverDefaults, the service, headerResponse, the
+// vulnerabilities and browserSimulations.
 // Only for servers you run yourself.
 package main
 
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chieftools/testssl.go/internal/clientsim"
 	"github.com/chieftools/testssl.go/internal/fs"
 	"github.com/chieftools/testssl.go/internal/headers"
 	"github.com/chieftools/testssl.go/internal/model"
@@ -96,6 +98,12 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("vulnerability probes: %d connections\n", d.Conns()-vulnStart)
+	simStart := d.Conns()
+	sims, err := sc.ClientSim(context.Background(), s)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("client simulation: %d handshakes for %d clients, %d connections\n", sims, len(s.ClientSims), d.Conns()-simStart)
 	fmt.Printf("testssl.go: %d connections (%d protocols and ciphers, %d run_fs, %d certificates, %d other server defaults, %d HTTP), %v\n",
 		d.Conns(), cipherConns, fsConns, certConns, defConns, d.Conns()-cipherConns-fsConns-certConns-defConns, time.Since(start).Round(time.Millisecond))
 	if *rep == "" {
@@ -160,6 +168,10 @@ func main() {
 			}
 		}
 		want = append(want, fullFindings(ws, nil, 0, 0)...)
+	}
+	if len(sr.Sections["browserSimulations"]) > 0 {
+		got = append(got, fullFindings(clientsim.Findings(s), nil, 0, 0)...)
+		want = append(want, fullFindings(sr.Sections["browserSimulations"], nil, 0, 0)...)
 	}
 	diff := 0
 	for i := 0; i < len(got) || i < len(want); i++ {
