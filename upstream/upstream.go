@@ -17,10 +17,24 @@ var Files embed.FS
 //go:embed COMMIT
 var commit string
 
+// Version is the VERSION of testssl.sh at that commit: what testssl.go emulates and is compatible with.
+const Version = "3.3dev"
+
 // Commit returns the testssl.sh commit the data files were copied from.
 func Commit() string {
 	hash, _, _ := strings.Cut(strings.TrimSpace(commit), " ")
 	return hash
+}
+
+// ShortCommit is Commit abbreviated the way `git log --format=%h` does, as testssl.sh's GIT_REL_SHORT.
+func ShortCommit() string {
+	return Commit()[:7]
+}
+
+// ReportVersion is the "version" of testssl.go's JSON report: testssl.sh's "VERSION GIT_REL_SHORT", as a
+// testssl.sh run from that commit writes it, then "testssl.go" and testssl.go's own version.
+func ReportVersion(testsslGo string) string {
+	return Version + " " + ShortCommit() + " testssl.go " + testsslGo
 }
 
 // MustRead returns the contents of a data file, e.g. "cipher-mapping.txt".

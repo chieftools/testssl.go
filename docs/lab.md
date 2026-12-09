@@ -554,3 +554,21 @@ Scan times, 4 scans at a time against s_servers that serve one connection at a t
 testssl-go's time is waiting, not CPU: on lab 6 everything up to the service takes under a second, QUIC
 3 s (QUIC_WAIT, with no QUIC server) and the vulnerability probes 10 s. Which of those probes' waits could be
 shortened without changing a result is for later.
+
+## HTML pages (testssl-go --htmlfile)
+
+`ccrun.sh` passes `--htmlfile` too, so each lab server has testssl.sh's page next to its report.
+`internal/htmlreport`'s `TestCorpus` renders pages from reports and counts how many of testssl.sh's lines the
+rendered page has (`TESTSSL_HTML_PAGES`, colon-separated directories of `X.html` with `X.json` next to it or in
+`TESTSSL_CORPUS`; `-htmldiff=N` lists the most frequent missing and extra lines, `-htmlsection` limits the
+count to one section, `-htmlout` writes the rendered pages). It renders with the testssl.sh banner
+(`Options.AsTestsslSh`), so only the content is compared.
+
+- 52 lab pages (26 servers, both builds): 10 identical but for the Start clock (testssl.sh prints it after its
+  pre-checks, the report has the earlier start), the others differ in at most a few lines the JSON doesn't
+  keep (renegotiation attempts, ticketbleed's reason, the "inconclusive" cipher order note).
+  `testdata/lab-C1-1.0.2-bad` and `testdata/lab-P0-3.5.9` are the golden test (`TestRenderLab`).
+- 352 production pages with their reports: 99.65% of the lines identical; see docs/PLAN.md (milestone 3) for
+  what's left.
+- testssl-go itself on the client simulation lab (1.0.2-bad, 2026-12-08): its pages and testssl.sh's differ
+  only in the banner, the clocks, the hostname in "on …", and on two servers the renegotiation line.

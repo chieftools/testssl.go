@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<!-- This file was created with testssl.sh. https://testssl.sh -->
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="application/xhtml+xml; charset=UTF-8" />
+<title>testssl.sh</title>
+</head>
+<body>
+<pre>
+<span style="font-weight:bold;">
+#####################################################################</span>
+  <span style="font-weight:bold;">testssl.sh</span> version <span style="font-weight:bold;">3.3dev</span> from <a href="https://testssl.sh/dev/" style="font-weight:bold;color:black;text-decoration:none;">https://testssl.sh/dev/</a>
+<span style="font-weight:bold;">
+  This program is free software. Distribution and modification under
+  GPLv2 permitted. USAGE w/o ANY WARRANTY. USE IT AT YOUR OWN RISK!</span>
+
+  Please file bugs @ <a href="https://testssl.sh/bugs/" style="font-weight:bold;color:black;text-decoration:none;">https://testssl.sh/bugs/</a>
+<span style="font-weight:bold;">#####################################################################</span>
+
+  Using <i>OpenSSL 1.0.2-bad (Mar 28 2025)</i>  [~179 ciphers]
+  on orbstack:/home/testssl/bin/openssl.Linux.x86_64
+
+<span style="font-weight:bold;">Testing all IPv4 addresses (port 44611): </span>127.0.0.1
+-----------------------------------------------------
+<span style="color:white;background-color:black;"> Start 2026-12-08 12:57:09 (UTC offset: +0000)        --&gt;&gt; 127.0.0.1:44611 (lab.test) &lt;&lt;--</span>
+
+<span style="font-weight:bold;"> A record via:</span>           supplied IP &quot;127.0.0.1&quot;
+<span style="font-weight:bold;"> rDNS </span>(127.0.0.1):       (instructed to skip DNS queries)
+<span style="font-weight:bold;"> DNS HTTPS RR</span> (expt.):   (instructed to minimize/skip DNS queries)<span style="font-weight:bold;"> Service detected:</span>       Couldn&apos;t determine what&apos;s running on port 44611 -- ASSUME_HTTP set though
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing protocols </span><u>via sockets except NPN+ALPN </u>
+
+<span style="font-weight:bold;"> SSLv2      </span><span style="color:#008817;font-weight:bold;">not offered (OK)</span>
+<span style="font-weight:bold;"> SSLv3      </span><span style="color:#008817;font-weight:bold;">not offered (OK)</span>
+<span style="font-weight:bold;"> TLS 1      </span>not offered
+<span style="font-weight:bold;"> TLS 1.1    </span>not offered
+<span style="font-weight:bold;"> TLS 1.2    </span>not offered
+<span style="font-weight:bold;"> TLS 1.3    </span><span style="color:#008817;font-weight:bold;">offered (OK)</span>: final
+<span style="font-weight:bold;"> QUIC       </span>not offered or timed out
+<span style="font-weight:bold;"> NPN/SPDY   </span><span style="color:#cd00cd;">There&apos;s no such thing as NPN on TLS 1.3-only hosts</span>
+<span style="font-weight:bold;"> ALPN/HTTP2 </span>not offered
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing cipher categories </span>
+
+<span style="font-weight:bold;"> NULL ciphers (no encryption)                      </span><span style="color:#008817;font-weight:bold;">not offered (OK)</span>
+<span style="font-weight:bold;"> Anonymous NULL Ciphers (no authentication)        </span><span style="color:#008817;font-weight:bold;">not offered (OK)</span>
+<span style="font-weight:bold;"> Export ciphers (w/o ADH+NULL)                     </span><span style="color:#008817;font-weight:bold;">not offered (OK)</span>
+<span style="font-weight:bold;"> LOW: 64 Bit + DES, RC[2,4], MD5 (w/o export)      </span><span style="color:#008817;">not offered (OK)</span>
+<span style="font-weight:bold;"> Triple DES Ciphers / IDEA                         </span>not offered
+<span style="font-weight:bold;"> Obsoleted CBC ciphers (AES, ARIA etc.)            </span>not offered
+<span style="font-weight:bold;"> Strong encryption (AEAD ciphers) with no FS       </span>not offered
+<span style="font-weight:bold;"> Forward Secrecy strong encryption (AEAD ciphers)  </span><span style="color:#008817;font-weight:bold;">offered (OK)</span>
+
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing server&apos;s cipher preferences </span>
+
+Hexcode  Cipher Suite Name (OpenSSL)       KeyExch.   Encryption  Bits     Cipher Suite Name (IANA/RFC)
+-----------------------------------------------------------------------------------------------------------------------------
+<u>SSLv2</u>
+ - 
+<u>SSLv3</u>
+ - 
+<u>TLSv1</u>
+ - 
+<u>TLSv1.1</u>
+ - 
+<u>TLSv1.2</u>
+ - 
+<u>TLSv1.3</u> (listed by strength)
+ x1302   TLS_AES_256_GCM_SHA384            DH<span style="color:#008817;"> 2048</span>    AESGCM      256      TLS_AES_256_GCM_SHA384                             
+ x1303   TLS_CHACHA20_POLY1305_SHA256      DH<span style="color:#008817;"> 2048</span>    ChaCha20    256      TLS_CHACHA20_POLY1305_SHA256                       
+ x1301   TLS_AES_128_GCM_SHA256            DH<span style="color:#008817;"> 2048</span>    AESGCM      128      TLS_AES_128_GCM_SHA256                             
+
+<span style="font-weight:bold;"> Has server cipher order?     </span>no (TLS 1.3-only)
+ (limited sense as client will pick)
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing robust forward secrecy (FS)</span><u> -- omitting Null Authentication/Encryption, 3DES, RC4 </u>
+
+<span style="color:#008817;"> FS is offered (OK) </span>          TLS_AES_256_GCM_SHA384
+                              TLS_CHACHA20_POLY1305_SHA256
+                              TLS_AES_128_GCM_SHA256 
+<span style="font-weight:bold;"> KEMs offered                 </span><span style="color:#c05600;">None, no PQ safe key exchange</span>
+<span style="font-weight:bold;"> Elliptic curves offered:     </span><span style="color:#c05600;">None</span>
+<span style="font-weight:bold;"> Finite field group:          </span><span style="color:#008817;">ffdhe2048 ffdhe3072</span>
+<span style="font-weight:bold;"> TLS 1.3 sig_algs offered:    </span>RSA-PSS-RSAE+SHA512 RSA-PSS-RSAE+SHA384 
+                              RSA-PSS-RSAE+SHA256 
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing server defaults (Server Hello) </span>
+
+<span style="font-weight:bold;"> TLS extensions               </span>&quot;supported_groups/#10&quot; &quot;supported versions/#43&quot; &quot;key share/#51&quot;
+<span style="font-weight:bold;"> Session Ticket RFC 5077 hint </span>no -- no lifetime advertised
+<span style="font-weight:bold;"> SSL Session ID support       </span>no
+<span style="font-weight:bold;"> Session Resumption           </span>tickets no, ID: no
+<span style="font-weight:bold;"> TLS 1.3 early data support   </span><span style="color:#008817;">no early data</span> (no SSL session ID)
+<span style="font-weight:bold;"> TLS clock skew</span>               Random values, no fingerprinting possible 
+<span style="font-weight:bold;"> Certificate Compression      </span>none
+<span style="font-weight:bold;"> Client Authentication        </span>none
+<span style="font-weight:bold;"> Signature Algorithm          </span><span style="color:#008817;">SHA256 with RSA</span>
+<span style="font-weight:bold;"> Server key size              </span>RSA 2048 bits (exponent is 65537)
+<span style="font-weight:bold;"> Server key usage             </span>--
+<span style="font-weight:bold;"> Server extended key usage    </span>--
+<span style="font-weight:bold;"> Serial                       </span>3C1DBB42B2FBA2A90F800AFEF83927A6E0C3C2E4 (OK: length 20)
+<span style="font-weight:bold;"> Fingerprints                 </span>SHA1 506CA4A265ECA7A1507E767025DEE446A9DCD4D7
+                              SHA256 9B1AF8D1061C85ABAFFFE8D20BDC0AF867782A28B9F0F3FEA60DA93DEBF71B4B
+<span style="font-weight:bold;"> Common Name (CN)             </span><i>localhost </i>
+<span style="font-weight:bold;"> subjectAltName (SAN)         </span><i>localhost </i>
+<span style="font-weight:bold;"> Trust (hostname)             </span><span style="color:#e52207;">certificate does not match supplied URI</span> (same w/o SNI)
+<span style="font-weight:bold;"> Chain of trust</span>               <span style="color:#e52207;font-weight:bold;">NOT ok</span> (self signed)
+<span style="font-weight:bold;"> EV cert</span> (experimental)       no 
+<span style="font-weight:bold;"> Certificate Validity (UTC)   </span><span style="color:#008817;">28 &gt;= 14 days</span> (2026-12-06 20:43 --&gt; 2027-01-05 20:43)
+<span style="font-weight:bold;"> ETS/&quot;eTLS&quot;</span>, visibility info  not present
+<span style="font-weight:bold;"> Certificate Revocation List  </span>--
+<span style="font-weight:bold;"> OCSP URI                     </span>--
+                              <span style="color:#e52207;">NOT ok --</span> neither CRL nor OCSP URI provided
+<span style="font-weight:bold;"> OCSP stapling                </span>not offered
+<span style="font-weight:bold;"> OCSP must staple extension   </span>--
+<span style="font-weight:bold;"> DNS CAA RR</span> (experimental)    not checked: IP address scan, no domain to query
+<span style="font-weight:bold;"> Certificate Transparency     </span>--
+<span style="font-weight:bold;"> Certificates provided</span>        1
+<span style="font-weight:bold;"> Issuer                       </span><i>localhost</i>
+<span style="font-weight:bold;"> Intermediate Bad OCSP</span> (exp.) <span style="color:#008817;">Ok</span>
+
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing HTTP header response @ &quot;/&quot; </span>
+
+<span style="font-weight:bold;"> HTTP Status Code           </span><span style="color:#cd00cd;">HTTP header reply empty. </span><span style="color:#cd00cd;">No HTTP status code.</span>
+<span style="font-weight:bold;"> HTTP Status Code           </span><span style="color:#be32d0;font-weight:bold;">HTTP header was repeatedly zero.</span>
+Skipping complete HTTP header section.
+
+
+<span style="text-decoration:underline;font-weight:bold;"> Testing vulnerabilities </span>
+
+<span style="font-weight:bold;"> Heartbleed</span> (CVE-2014-0160)                <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only host
+<span style="font-weight:bold;"> CCS</span> (CVE-2014-0224)                       <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only host
+<span style="font-weight:bold;"> Ticketbleed</span> (CVE-2016-9244), experimental <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only host unaffected
+<span style="font-weight:bold;"> Opossum</span> (CVE-2025-49812)                  <span style="color:#008817;">not vulnerable (OK)</span>
+<span style="font-weight:bold;"> ROBOT                                     </span><span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only hosts have no RSA ciphers
+<span style="font-weight:bold;"> Secure Renegotiation (RFC 5746)           </span><span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, no renegotiation support in TLS 1.3-only servers
+<span style="font-weight:bold;"> Secure Client-Initiated Renegotiation     </span><span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, no renegotiation support in TLS 1.3-only servers
+<span style="font-weight:bold;"> CRIME, TLS </span>(CVE-2012-4929)                <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, no compression in TLS 1.3eonly servers
+<span style="font-weight:bold;"> BREACH</span> (CVE-2013-3587)                    <span style="color:#cd00cd;">First request failed (HTTP header request stalled and was terminated)</span>
+<span style="font-weight:bold;"> POODLE, SSL</span> (CVE-2014-3566)               <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, no SSLv3 support
+<span style="font-weight:bold;"> TLS_FALLBACK_SCSV</span> (RFC 7507)              <span style="color:#008817;">No fallback possible (OK)</span>, TLS 1.3 is the only protocol
+<span style="font-weight:bold;"> SWEET32</span> (CVE-2016-2183, CVE-2016-6329)    <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only servers don&apos;t offer ciphers
+<span style="font-weight:bold;"> FREAK</span> (CVE-2015-0204)                     <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only server
+<span style="font-weight:bold;"> DROWN</span> (CVE-2016-0800, CVE-2016-0703)      <span style="color:#008817;font-weight:bold;">not vulnerable on this host and port (OK)</span>
+                                           make sure you don&apos;t use this certificate elsewhere with SSLv2 enabled services, see
+                                           <a href="https://search.censys.io/search?resource=hosts&amp;virtual_hosts=INCLUDE&amp;q=9B1AF8D1061C85ABAFFFE8D20BDC0AF867782A28B9F0F3FEA60DA93DEBF71B4B" style="color:black;text-decoration:none;">https://search.censys.io/search?resource=hosts&amp;virtual_hosts=INCLUDE&amp;q=9B1AF8D1061C85ABAFFFE8D20BDC0AF867782A28B9F0F3FEA60DA93DEBF71B4B</a>
+<span style="font-weight:bold;"> LOGJAM</span> (CVE-2015-4000), experimental      <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, TLS 1.3-only hosts don&apos;t support export DH ciphers / downgrades
+<span style="font-weight:bold;"> BEAST</span> (CVE-2011-3389)                     <span style="color:#008817;">not vulnerable (OK)</span>, no SSL3 or TLS1
+<span style="font-weight:bold;"> LUCKY13</span> (CVE-2013-0169), experimental     <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, no CBC ciphers in TLS 1.3-only servers
+<span style="font-weight:bold;"> Winshock</span> (CVE-2014-6321), experimental    <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>- TLS 1.3-only host
+<span style="font-weight:bold;"> RC4</span> (CVE-2013-2566, CVE-2015-2808)        <span style="color:#008817;font-weight:bold;">not vulnerable (OK)</span>, no RC4 support in TLS 1.3 only servers
+
+
+<span style="text-decoration:underline;font-weight:bold;"> Running client simulations </span><span style="text-decoration:underline;font-weight:bold;">(HTTP) </span><span style="text-decoration:underline;font-weight:bold;">via sockets </span>
+
+ Browser/Client                      Protocol  Cipher Suite Name (OpenSSL)       Forward Secrecy
+--------------------------------------------------------------------------------------------------------
+ Android 7.0 (native)                No connection
+ Android 8.1 (native)                No connection
+ Android 9.0 (native)                No connection
+ Android 10.0 (native)               No connection
+ Android 11/12 (native)              No connection
+ Android 13/14 (native)              No connection
+ Android 15/16 (native)              No connection
+ Chromium 137 (Win 11)               No connection
+ Firefox 100 (Win 10)                TLSv1.3   TLS_AES_128_GCM_SHA256            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ Firefox 137 (Win 11)                TLSv1.3   TLS_AES_128_GCM_SHA256            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ IE 8 Win 7                          No connection
+ IE 11 Win 7                         No connection
+ IE 11 Win 8.1                       No connection
+ IE 11 Win Phone 8.1                 No connection
+ IE 11 Win 10                        No connection
+ Edge 15 Win 10                      No connection
+ Edge 101/Chrome 101 Win 10 21H2     No connection
+ Edge 133 Win 11 23H2                No connection
+ Safari 18.4 (macOS 15.4/iOS 18.4)   No connection
+ Safari 26.4 (macOS/iOS/iPadOS 26.4) No connection
+ Java 7u25                           No connection
+ Java 8u442 (OpenJDK)                TLSv1.3   TLS_AES_256_GCM_SHA384            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ Java 11.0.2 (OpenJDK)               TLSv1.3   TLS_AES_128_GCM_SHA256            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ Java 17.0.3/21.0.6 (OpenJDK)        TLSv1.3   TLS_AES_256_GCM_SHA384            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ go 1.17.8                           No connection
+ LibreSSL 3.3.6 (macOS)              No connection
+ OpenSSL 1.0.2e                      No connection
+ OpenSSL 1.1.1d (Debian)             No connection
+ OpenSSL 3.0.15 (Debian)             TLSv1.3   TLS_AES_256_GCM_SHA384            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ OpenSSL 3.5.0 (git)                 TLSv1.3   TLS_AES_256_GCM_SHA384            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ OpenSSL 4.0.0 (git)                 TLSv1.3   TLS_AES_256_GCM_SHA384            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+ Apple Mail (16.0)                   No connection
+ Thunderbird (91.9)                  TLSv1.3   TLS_AES_128_GCM_SHA256            <span style="color:#008817;">2048 bit DH  (ffdhe2048)</span>
+
+
+<span style="text-decoration:underline;font-weight:bold;"> Rating (experimental) </span>
+
+<span style="font-weight:bold;"> Rating specs</span> (not complete)  SSL Labs&apos;s &apos;SSL Server Rating Guide&apos; (version 2009r from 2025-05-16)
+<span style="font-weight:bold;"> Specification documentation  </span><a href="https://github.com/ssllabs/research/wiki/SSL-Server-Rating-Guide" style="color:black;text-decoration:none;">https://github.com/ssllabs/research/wiki/SSL-Server-Rating-Guide</a>
+<span style="font-weight:bold;"> Protocol Support</span> (weighted)  0 (0)
+<span style="font-weight:bold;"> Key Exchange</span>     (weighted)  0 (0)
+<span style="font-weight:bold;"> Cipher Strength</span>  (weighted)  0 (0)
+<span style="font-weight:bold;"> Final Score                  </span>0
+<span style="font-weight:bold;"> Overall Grade                </span><span style="color:#e52207;font-weight:bold;">T</span>
+<span style="font-weight:bold;"> Grade cap reasons            </span>Grade capped to T. Issues with chain of trust
+                                (self signed)
+                              Grade capped to
+                                M. Domain name mismatch
+
+<span style="color:white;background-color:black;"> Done 2026-12-08 12:58:07 (UTC offset: +0000) [  64s] --&gt;&gt; 127.0.0.1:44611 (lab.test) &lt;&lt;--</span>
+
+-----------------------------------------------------
+<span style="font-weight:bold;">Done testing now all IP addresses (on port 44611): </span>127.0.0.1
+
+</pre>
+</body>
+</html>

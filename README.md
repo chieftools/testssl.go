@@ -10,9 +10,15 @@ identical to testssl.sh 3.3dev's with both OpenSSL builds (see [docs/lab.md](doc
 faster there, with about 0.15 s of CPU per scan (testssl.sh: 47 s median in production). Every section is
 also derived from real testssl.sh reports and checked against Cert Chief's corpus
 ([docs/corpus.md](docs/corpus.md)). Not done yet: servers that only
-speak TLS 1.0 or 1.1 (testssl-go ends with a `scanProblem` there), servers with the 128-suite limit, and an
-HTML report like testssl.sh's (`--htmlfile` writes a plain rendering of the findings). See
+speak TLS 1.0 or 1.1 (testssl-go ends with a `scanProblem` there) and servers with the 128-suite limit. See
 [docs/PLAN.md](docs/PLAN.md).
+
+`--htmlfile` writes testssl.sh's HTML page (its screen output, colors included), rendered from the JSON report
+alone (`internal/htmlreport`). The banner names testssl.go and the testssl.sh version and commit it is based on;
+the rest matches testssl.sh's pages line for line on the lab, and 99.65% of the lines of 352 production pages
+(the rest is information the JSON doesn't keep, like the target of a redirect). The JSON report's `"version"`
+carries the same: `3.3dev 3bec969 testssl.go <version>`, testssl.sh's own "VERSION GIT_REL_SHORT" of the
+emulated commit, then testssl.go's version.
 
 ```sh
 go build ./cmd/testssl-go

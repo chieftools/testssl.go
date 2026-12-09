@@ -200,6 +200,15 @@ Each is ported faithfully, with a comment where it lives:
 - The serverPreferences cipher_order texts changed in 78ecf53b ("NOT a server cipher order configured");
   older reports are upgraded by `oracle.Upgrade`.
 
+- HTML page quirks the renderer copies: out_row_aligned_max_width breaks a line whose first word fills the
+  width after the space ("${text#* }" counts it), so the line keeps the space and the next one loses its
+  first character; `${SHOW_EACH_C:+  %-0s}` adds two spaces after each IANA name in the cipher rows, since
+  SHOW_EACH_C is the non-empty string "false"; the TLS extensions line is never wrapped (its `'{\"'`
+  pattern never matches); fileout turns `"` into `'` and newlines into spaces, so the page undoes that
+  where it can (JSON header values, CRL and OCSP lists). run_cookie_flags writes the secure count in the
+  HttpOnly finding unless all cookies are HttpOnly, so the page's HttpOnly count is unknown then.
+  Production's pages (not the lab's, with the same image) drop a wrapped list's last entry when its final
+  chunk is exactly 50 characters; the JSON keeps it, and so does testssl.go's page.
 - run_winshock's look past http.sys greps the body curl saved from port 80 for `^Server:`, not the headers,
   so it all but always says "not vulnerable". Its CRITICAL findings have two spaces before "- check
   patches" and no CVE or CWE.
@@ -249,15 +258,21 @@ Each is ported faithfully, with a comment where it lives:
    `scanProblem` FATAL and "Scan interrupted", and without a scan result once the error comes before the
    first section, so a consumer that reads only the report sees an unfinished scan (testssl.sh's exit
    status is 8 to 11 for complete scans, testssl-go's 0).
+   The HTML report (`internal/htmlreport`) is testssl.sh's page, its screen output in HTML, rendered from the
+   JSON report alone, so it can never say something the JSON doesn't (decided 2026-12-08: in testssl.go,
+   rather than in Cert Chief or dropped). Its banner names testssl.go, its version, and the testssl.sh
+   version and commit it is based on; the JSON's `"version"` says the same (`upstream.ReportVersion`). On
+   the lab its pages match testssl.sh's line for line apart from the banner, the clock and two details the
+   JSON lacks; on 352 production pages 99.65% of the lines match. The rest is information the JSON doesn't
+   keep: the target of a redirect, how many renegotiations a server allowed, why ticketbleed is not
+   vulnerable, the "inconclusive" cipher order note, the temporary file of a failed HTTP request, the
+   HttpOnly count (below), and production pages' dropped last list entry (below).
 4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of
    `cmd/corpuscheck` (it ignores IDs that change on every scan, like `HTTP_headerTime`).
 5. **Switch** Cert Chief to testssl.go, keeping testssl.sh as a fallback.
 
 ## Decisions still open
 
-- **HTML report.** Cert Chief stores `results.html`. Options: render it from the JSON in testssl.go, render it
-  in Cert Chief, or drop it. For now `--htmlfile` writes a plain rendering of the findings, so Cert Chief's
-  check that the file exists passes.
 - **Cheap rescans.** Reuse the previous model when a fingerprint of about 6 probes, the certificates and the
   headers is unchanged, with a full scan at least daily.
 - **How strict to be about testssl.sh's flakiness.** testssl.go measures carefully and retries, so where

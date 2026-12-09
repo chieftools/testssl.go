@@ -21,6 +21,8 @@ type Build struct {
 	Name string
 	// Version and Path are the report's "openssl" and the binary's path in the image.
 	Version, Path string
+	// NrCiphers is OPENSSL_NR_CIPHERS, the "[~N ciphers]" of testssl.sh's banner.
+	NrCiphers int
 
 	// The HAS_* flags testssl.sh's results depend on.
 	SSL2, SSL3, TLS13 bool
@@ -57,10 +59,11 @@ var ciphers359 string
 var (
 	// Bad102 is the OpenSSL testssl.sh bundles for x86_64, which Cert Chief's workers run.
 	Bad102 = &Build{
-		Name:    "1.0.2-bad",
-		Version: "OpenSSL 1.0.2-bad from Fri Mar 28 16:54:51 2025",
-		Path:    "/home/testssl/bin/openssl.Linux.x86_64",
-		SSL2:    true, SSL3: true, Zlib: true,
+		Name:      "1.0.2-bad",
+		Version:   "OpenSSL 1.0.2-bad from Fri Mar 28 16:54:51 2025",
+		Path:      "/home/testssl/bin/openssl.Linux.x86_64",
+		NrCiphers: 179,
+		SSL2:      true, SSL3: true, Zlib: true,
 		Curves: strings.Fields(`sect163k1 sect163r1 sect163r2 sect193r1 sect193r2 sect233k1 sect233r1 sect239k1
 			sect283k1 sect283r1 sect409k1 sect409r1 sect571k1 sect571r1 secp160k1 secp160r1 secp160r2 secp192k1
 			prime192v1 secp224k1 secp224r1 secp256k1 prime256v1 secp384r1 secp521r1 brainpoolP256r1 brainpoolP384r1
@@ -79,10 +82,11 @@ var (
 	}
 	// OpenSSL35 is the image's own OpenSSL: OPENSSL2 next to Bad102, and the only one on other machines.
 	OpenSSL35 = &Build{
-		Name:    "3.5.9",
-		Version: "OpenSSL 3.5.9 from Wed Sep 30 07:09:33 2026",
-		Path:    "/usr/bin/openssl",
-		TLS13:   true, X25519: true, X448: true, SecLevel: true, Ciphersuites: true, Comp: true,
+		Name:      "3.5.9",
+		Version:   "OpenSSL 3.5.9 from Wed Sep 30 07:09:33 2026",
+		Path:      "/usr/bin/openssl",
+		NrCiphers: 96,
+		TLS13:     true, X25519: true, X448: true, SecLevel: true, Ciphersuites: true, Comp: true,
 		Sigalgs: true, EnablePHA: true, PkeyutlDecap: true,
 		Curves: strings.Fields(`sect163r1 sect193r1 sect193r2 sect239k1 secp160k1 secp160r1 secp160r2
 			secp192k1 prime192v1 secp224k1 secp224r1 secp256k1 prime256v1 secp384r1 secp521r1 brainpoolP256r1

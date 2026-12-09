@@ -13,6 +13,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -34,6 +35,7 @@ import (
 	"github.com/chieftools/testssl.go/internal/report"
 	"github.com/chieftools/testssl.go/internal/scan"
 	"github.com/chieftools/testssl.go/internal/serverdefaults"
+	"github.com/chieftools/testssl.go/upstream"
 )
 
 // options are the command line.
@@ -193,11 +195,13 @@ func run(ctx context.Context, o *options, stdout io.Writer) error {
 		out = f
 	}
 	var html *os.File
+	var jsonCopy bytes.Buffer
 	if o.htmlFile != "" {
 		if html, err = createReport(o.htmlFile, o.overwrite); err != nil {
 			return err
 		}
 		defer html.Close()
+		out = io.MultiWriter(out, &jsonCopy)
 	}
 
 	start := time.Now()
@@ -212,7 +216,7 @@ func run(ctx context.Context, o *options, stdout io.Writer) error {
 	w.Header(report.Header{
 		Invocation: filepath.Base(os.Args[0]) + " " + strings.Join(o.args, " "),
 		At:         hostname + ":" + o.build.Path,
-		Version:    "3.3dev testssl.go",
+		Version:    upstream.ReportVersion(version()),
 		OpenSSL:    o.build.Version,
 		StartTime:  strconv.FormatInt(start.Unix(), 10),
 	})
@@ -245,7 +249,7 @@ func run(ctx context.Context, o *options, stdout io.Writer) error {
 		return err
 	}
 	if html != nil {
-		if err := writeHTML(html, host, port, nodeIP, &k.result); err != nil {
+		if err := writeHTML(html, jsonCopy.Bytes(), o.build); err != nil {
 			return err
 		}
 	}
