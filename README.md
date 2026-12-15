@@ -9,8 +9,8 @@ for byte in the same format, with the options Cert Chief passes. On the lab serv
 identical to testssl.sh 3.3dev's with both OpenSSL builds (see [docs/lab.md](docs/lab.md)), 5 to 8 times
 faster there, with about 0.15 s of CPU per scan (testssl.sh: 47 s median in production). Every section is
 also derived from real testssl.sh reports and checked against Cert Chief's corpus
-([docs/corpus.md](docs/corpus.md)). Not done yet: servers with the 128-suite limit, and servers that
-only speak SSLv3 (testssl-go ends with a `scanProblem` there). See [docs/PLAN.md](docs/PLAN.md).
+([docs/corpus.md](docs/corpus.md)). Not done yet: servers that only speak SSLv3 (testssl-go ends with a
+`scanProblem` there). See [docs/PLAN.md](docs/PLAN.md).
 
 `--htmlfile` writes testssl.sh's HTML page (its screen output, colors included), rendered from the JSON report
 alone (`internal/htmlreport`). The banner names testssl.go and the testssl.sh version and commit it is based on;

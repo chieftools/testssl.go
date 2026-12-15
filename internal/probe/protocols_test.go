@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,14 +69,16 @@ func TestProtocolsDowngrade(t *testing.T) {
 	}
 }
 
-func TestProtocolsSizeLimit(t *testing.T) {
-	addr := goServer(t, &tls.Config{MinVersion: tls.VersionTLS12})
-	// a proxy that closes the connection on a ClientHello with more than 128 suites
+// limitProxy forwards connections to addr but closes those whose ClientHello has more than 128 suites, as
+// servers with the 128 cipher limit bug do; closed counts them.
+func limitProxy(t *testing.T, addr string) (proxy string, closed *atomic.Int32) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
+	closed = new(atomic.Int32)
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -95,6 +98,7 @@ func TestProtocolsSizeLimit(t *testing.T) {
 				p := 4 + 2 + 32
 				p += 1 + int(body[p])
 				if binary.BigEndian.Uint16(body[p:])/2 > 128 {
+					closed.Add(1)
 					return
 				}
 				u, err := net.Dial("tcp", addr)
@@ -103,27 +107,53 @@ func TestProtocolsSizeLimit(t *testing.T) {
 				}
 				defer u.Close()
 				u.Write(append(hdr, body...))
-				go io.Copy(u, c)
+				go func() { io.Copy(u, c); u.Close() }()
 				io.Copy(c, u)
 			}()
 		}
 	}()
-	// the model from the server itself: the enumeration's first hellos have more than 128 suites too
-	d := NewDialer()
-	sc := &Scan{D: d, Target: Target{Addr: addr, SNI: "example.com"}, OpenSSL: ossl.Bad102}
-	s := &model.Server{}
-	if err := sc.Ciphers(context.Background(), s); err != nil {
-		t.Fatal(err)
+	return ln.Addr().String(), closed
+}
+
+func TestProtocolsSizeLimit(t *testing.T) {
+	addr := goServer(t, &tls.Config{MinVersion: tls.VersionTLS12})
+	for _, b := range []*ossl.Build{ossl.Bad102, ossl.OpenSSL35} {
+		direct := &model.Server{}
+		if err := (&Scan{D: NewDialer(), Target: Target{Addr: addr, SNI: "example.com"}, OpenSSL: b}).Ciphers(
+			context.Background(), direct); err != nil {
+			t.Fatal(err)
+		}
+		// behind the proxy the first TLS 1.2 hello with more than 128 suites goes unanswered, so does the
+		// pretest, and the suites go in bundles: the same suites, and nothing else closed
+		proxy, closed := limitProxy(t, addr)
+		s, _ := protocolsScan(t, proxy, b)
+		if !s.SizeLimitBug || !s.Offers(model.TLS12) {
+			t.Errorf("%s: size limit bug %v, protocols %v", b.Name, s.SizeLimitBug, s.Protocols)
+		}
+		if !slices.Equal(s.Ciphers, direct.Ciphers) {
+			t.Errorf("%s: suites behind the proxy\n%v\nwant\n%v", b.Name, s.Ciphers, direct.Ciphers)
+		}
+		if n := closed.Load(); n != 2 {
+			t.Errorf("%s: %d hellos closed, want 2 (the first long one and the pretest)", b.Name, n)
+		}
 	}
-	sc.Target.Addr = ln.Addr().String()
-	if err := sc.Protocols(context.Background(), s); err != nil {
-		t.Fatal(err)
-	}
-	if !s.SizeLimitBug {
-		t.Errorf("no size limit bug found; protocols %v", s.Protocols)
-	}
-	if n := len(sizeLimitOverflow) + len(tls12List(s)); n != 129 {
+	if n := len(sizeLimitOverflow) + len(tls12Ciphers); n != 129 {
 		t.Errorf("pretest offers %d suites, want 129", n)
+	}
+}
+
+func TestBundles(t *testing.T) {
+	for _, tc := range []struct {
+		n    int
+		want []int
+	}{{0, []int{0}}, {128, []int{128}}, {129, []int{65, 64}}, {170, []int{85, 85}}, {346, []int{116, 116, 114}}} {
+		var got []int
+		for _, b := range bundles(make([]uint16, tc.n)) {
+			got = append(got, len(b))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%d suites: bundles of %v, want %v", tc.n, got, tc.want)
+		}
 	}
 }
 

@@ -227,6 +227,10 @@ func (sc *Scan) Certs(ctx context.Context, s *model.Server) error {
 
 	all := []model.Protocol{model.TLS12, model.TLS11, model.TLS10, model.SSLv3}
 	specs := [9]string{1: "aRSA:eRSA", 3: "aDSS:aDH:aECDH:aECDSA:aGOST"}
+	if s.SizeLimitBug {
+		// run_server_defaults splits the list, which would be too long for such a server
+		specs[3], specs[6] = "aDSS:aDH:aECDH", "aECDSA:aGOST"
+	}
 	var got12 [8]bool
 	for n := 1; n <= 7; n++ {
 		if specs[n] == "" {

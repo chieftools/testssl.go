@@ -13,8 +13,8 @@ import (
 // Protocols measures what run_protocols, run_npn, run_alpn and determine_sizelimitbug find beyond the
 // protocols and suites Ciphers found:
 //
-//   - the 128 cipher limit: testssl.sh's TLS 1.2 hello with 129 suites, whose reply also shows the NPN
-//     protocols, which run_npn asks s_client for;
+//   - the 128 cipher limit: testssl.sh's TLS 1.2 hello with 129 suites (or Ciphers' reply to it), whose
+//     reply also shows the NPN protocols, which run_npn asks s_client for;
 //   - for each protocol the server doesn't offer, how it answers testssl.sh's hello for it: an alert, or a
 //     ServerHello of another version (run_protocols tells a downgrade from a failure);
 //   - the TLS 1.3 drafts besides the final version, with run_protocols' two hellos;
@@ -28,12 +28,12 @@ func (sc *Scan) Protocols(ctx context.Context, s *model.Server) error {
 	tlsDataLists()
 	var npn *Reply
 	if s.Offers(model.TLS12) {
-		r, err := sc.send(ctx, Hello{Version: VersionTLS12, Ciphers: append(append([]uint16{}, sizeLimitOverflow...),
-			tls12List(s)...), SNI: sc.Target.SNI})
+		// Ciphers has sent it already if a long hello went unanswered
+		r, err := sc.pretest(ctx, tls12List(s))
 		if err != nil {
 			return err
 		}
-		s.SizeLimitBug = !(r.OK() && r.Version == 0x0303)
+		s.SizeLimitBug = sizeLimited(r)
 		if !s.SizeLimitBug {
 			npn = r
 		}

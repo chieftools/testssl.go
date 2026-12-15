@@ -141,6 +141,15 @@ func TestServerOrderBEAST(t *testing.T) {
 	expect(t, Findings(s), map[string]string{"BEAST_CBC_TLS1": "MEDIUM DES-CBC3-SHA AES128-SHA"})
 }
 
+func TestSizeLimitBEAST(t *testing.T) {
+	// run_beast offers the SRP CBC suites only to servers without the 128 cipher limit
+	s := legacy(t)
+	s.Ciphers = append(offer(model.TLS10, "c01d", "0a"), s.CiphersFor(model.SSLv3)...)
+	expect(t, Findings(s), map[string]string{"BEAST_CBC_TLS1": "MEDIUM SRP-AES-128-CBC-SHA DES-CBC3-SHA"})
+	s.SizeLimitBug = true
+	expect(t, Findings(s), map[string]string{"BEAST_CBC_TLS1": "MEDIUM DES-CBC3-SHA"})
+}
+
 func TestModernServer(t *testing.T) {
 	s := modern(t)
 	fs := Findings(s)

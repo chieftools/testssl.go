@@ -34,6 +34,9 @@ type Build struct {
 	EnablePHA         bool
 	PkeyutlDecap      bool // ML-KEM decapsulation
 	Zlib              bool // `openssl zlib`, so run_crime uses s_client rather than its own hello
+	// CiphersS: `openssl ciphers` takes -s (OSSL_CIPHERS_S), so TLS_CIPHER_OSSL_SUPPORTED leaves out the
+	// suites s_client doesn't send without a PSK callback or SRP user: all PSK key exchanges and SRP.
+	CiphersS bool
 
 	// Curves is OSSL_SUPPORTED_CURVES, the groups s_client -curves accepts, in testssl.sh's order.
 	Curves []string
@@ -87,7 +90,7 @@ var (
 		Path:      "/usr/bin/openssl",
 		NrCiphers: 96,
 		TLS13:     true, X25519: true, X448: true, SecLevel: true, Ciphersuites: true, Comp: true,
-		Sigalgs: true, EnablePHA: true, PkeyutlDecap: true,
+		Sigalgs: true, EnablePHA: true, PkeyutlDecap: true, CiphersS: true,
 		Curves: strings.Fields(`sect163r1 sect193r1 sect193r2 sect239k1 secp160k1 secp160r1 secp160r2
 			secp192k1 prime192v1 secp224k1 secp224r1 secp256k1 prime256v1 secp384r1 secp521r1 brainpoolP256r1
 			brainpoolP384r1 brainpoolP512r1 X25519 X448 brainpoolP256r1tls13 brainpoolP384r1tls13
@@ -152,12 +155,16 @@ func (b *Build) load() {
 }
 
 // Supports reports whether the build has the cipher suite (TLS_CIPHER_OSSL_SUPPORTED), so testssl.sh
-// offers it with s_client rather than with its own hello.
+// offers it with s_client rather than with its own hello. With -s (3.5.9) that leaves out the PSK and SRP
+// suites; 1.0.2-bad lists them, though its s_client sends only some (Offers).
 func (b *Build) Supports(code uint16) bool {
 	b.load()
-	_, ok := b.ciphers[code]
-	return ok
+	c, ok := b.ciphers[code]
+	return ok && !(b.CiphersS && c.pskOrSRP())
 }
+
+// pskOrSRP: a suite OpenSSL 3 leaves out of a ClientHello without a PSK callback or SRP user.
+func (c suite) pskOrSRP() bool { return strings.HasSuffix(c.kx, "PSK") || c.kx == "SRP" }
 
 // Offers reports whether s_client puts the suite in its hello when -cipher names it: s_client of 1.0.2 has
 // no PSK or SRP callbacks, so it leaves out the PSK and SRP suites (not RSA-PSK), and below TLS 1.2 (max:
@@ -165,7 +172,8 @@ func (b *Build) Supports(code uint16) bool {
 func (b *Build) Offers(code uint16, max uint16) bool {
 	b.load()
 	c, ok := b.ciphers[code]
-	if !ok || c.kx == "PSK" || c.kx == "SRP" {
+	// 1.0.2 leaves out plain PSK and SRP (it keeps RSA-PSK), OpenSSL 3 every PSK key exchange and SRP
+	if !ok || c.kx == "PSK" || c.kx == "SRP" || b.CiphersS && c.pskOrSRP() {
 		return false
 	}
 	return max >= 0x0303 || c.proto != "TLSv1.2" && c.proto != "TLSv1.3"

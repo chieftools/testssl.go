@@ -476,6 +476,9 @@ func beastFindings(s *model.Server, t13 bool) []report.Finding {
 	cbc := map[string]*ciphers.Cipher{}
 	var mappingOrder []string
 	for _, c := range beastCiphers() {
+		if s.SizeLimitBug && (c.Code == "c01a" || c.Code == "c01d" || c.Code == "c020") {
+			continue // run_beast adds the three SRP suites only without the 128 cipher limit
+		}
 		cbc[c.Code] = c
 		mappingOrder = append(mappingOrder, c.Code)
 	}

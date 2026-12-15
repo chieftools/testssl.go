@@ -347,14 +347,53 @@ natively with OpenSSL 3.5.9 (`--openssl`), which gives all three outcomes.
 
 Two gaps showed up besides:
 
-- **Servers with the 128-suite limit**: testssl.go detects it, but `Ciphers` starts with hellos of more than
-  128 suites, so behind the proxy it misses TLS 1.2 and reports a TLS 1.3-only server, where testssl.sh
-  (whose detection uses `TLS12_CIPHER`, 118 suites) finds TLS 1.2 and adapts several tests. No server of the
-  corpus has the limit (old Cisco ASA and ACE had it); it's in docs/PLAN.md.
+- **Servers with the 128-suite limit**: fixed 2026-12-15, see "The 128 cipher limit" below.
 - **TLS 1.0 and 1.1-only servers**: testssl.go now completes TLS 1.0 and 1.1 handshakes (2026-12-09), so the
   resumption, HTTP and later findings match there too (see Whole reports). These labs also showed `cert_keyUsage` counting
   anonymous suites (AECDH) as key agreement with the certificate, a HIGH finding testssl.sh doesn't make; its
   certificate handshakes offer only `aRSA:eRSA:aDSS:aDH:aECDH:aECDSA`. Fixed.
+
+## The 128 cipher limit (determine_sizelimitbug)
+
+Some servers (old Cisco ASA and ACE) close the connection on a ClientHello with more than 128 suites. No
+server of the corpus has the limit. testssl.sh traced with `bash -x` behind protosrv's proxy, which logs
+every hello's suites, never offers such a server more than 128 at a time except in the pretest:
+
+- **No cipher order**: `ciphers_by_strength` always offers the suites in bundles of at most 128, the ones
+  its OpenSSL supports with s_client and the others with its own hello, to every server.
+- **A cipher order**: `cipher_pref_check` bundles its own hellos for TLS 1.2 only when the pretest failed
+  (`SERVER_SIZE_LIMIT_BUG`), and with an OpenSSL that has more than 127 suites (1.0.2-bad, which has no
+  `ciphers -s`) its s_client part becomes `check_tls12_pref`, two lists of under 128.
+- **Elsewhere**: `run_server_defaults` splits its certificate list `aDSS:aDH:aECDH:aECDSA:aGOST` into
+  `aDSS:aDH:aECDH` and `aECDSA:aGOST`, run_beast leaves out the three SRP suites and run_cipherlists 8
+  OBSOLETED ones.
+
+So testssl.sh finds every suite of such a server, and so must testssl.go. `Ciphers` offers its long lists
+in one hello, as before, but a hello of more than 128 suites that gets no answer at all (neither a
+ServerHello nor an alert) sends the pretest, which `Protocols` would send anyway when TLS 1.2 is offered
+and now reuses. If the pretest fails too, the protocol starts over with its suites in bundles of at most
+128 (testssl.sh's sizes: as few as needed, all the same size but the last), and so do the protocols after
+it. A server without the limit answers a long hello, so it costs nothing. Certificates and BEAST follow
+testssl.sh's lists.
+
+The same traces showed that 3.5.9's `TLS_CIPHER_OSSL_SUPPORTED` comes from `openssl ciphers -s`, which
+leaves out every PSK key exchange and SRP: s_client doesn't send those without a PSK callback or SRP user,
+so its `-tls1_2` hello with all of them has 89 suites, not 155. `ossl.Build.Supports` and `Offers` now
+follow that (`CiphersS`); 1.0.2-bad has no `-s` and leaves out only plain PSK and SRP on the wire.
+
+The lab is `p3lab.sh` and `p5lab.sh` in the scratch directory (rebuilt 2026-12-15 with a new PKI after the
+scratch directory was cleared), `plrun.sh` scans one server with Cert Chief's options, both builds and
+both tools:
+
+| Server | 1.0.2-bad | 3.5.9 |
+|---|---|---|
+| protolab 3: s_server (NPN, ALPN, no cipher order) behind the proxy | identical | identical |
+| s_server with a cipher order, every suite, TLS 1.0 to 1.3, behind the proxy | identical | identical |
+| the same without the proxy, protolab 0, 2 and 4 | identical | identical |
+
+Behind the proxy testssl.go finds the same 52 cipher suites as without it, with two hellos closed (the
+first long one and the pretest; testssl.sh has one to three), in 173 to 178 hellos where testssl.sh makes
+255 to 307.
 
 ## Client simulation (run_client_simulation)
 
@@ -394,7 +433,7 @@ The labs:
 | `cslab.sh`: TLS 1.2 DHE with the RFC 7919 ffdhe2048 parameters, ECDHE with P-384 | 5 | identical, "2048 bit DH  (ffdhe2048)" |
 | `cslab.sh`: TLS 1.3 only with `-groups ffdhe3072:ffdhe2048` | 7 | identical: a HelloRetryRequest for ffdhe2048 for the clients offering it, "No connection" for the rest |
 | `cslab.sh`: DHE with the 4096 bit RFC 3526 group, server order, TLS 1.0 to 1.2 | 5 | identical, "4096 bit DH" without a name, and the clients' DH limits |
-| the protolab | 5 to 10 | identical, except the 128-suite proxy (the known gap: the model misses TLS 1.2 there, so the TLS 1.2-only clients get "No connection" without being asked) |
+| the protolab | 5 to 10 | identical, the 128-suite proxy included since 2026-12-15 |
 
 The TLS 1.1-only s_server of the protolab is where the legacy version rule came from: Java 17 and OpenSSL
 1.1.1 list only TLS 1.3 and 1.2 in supported_versions, and OpenSSL 3.5 refuses them, while a TLS 1.1 answer
@@ -535,7 +574,7 @@ out.
 |---|---|---|
 | labs 1 to 18, client simulation lab 0 to 2, protolab 2 and 4 (TLS 1.0 only) | identical (23) | identical (23) |
 | protolab 0 (QUIC server), protolab 1 (TLS 1.1 only, with a QUIC server) | QUIC only | QUIC only |
-| protolab 3 (128-suite proxy) | 94 differences | 94 differences |
+| protolab 3 (128-suite proxy) | identical (2026-12-15) | identical (2026-12-15) |
 
 - **Protolab 0:** testssl.sh in Docker can't reach the QUIC server (UDP doesn't cross Docker's host network,
   see above). testssl-go, run natively, gets "offered", as native testssl.sh does.
@@ -545,7 +584,7 @@ out.
   the 3DES suites) and ticketbleed took testssl.sh's `tls_proto` (the highest protocol offered). Checked
   against a fresh testssl.sh run, since `cert_expirationStatus` counts days: protolab 4 identical, protolab
   1 differs only in QUIC. All other servers unchanged with both builds.
-- **Protolab 3:** the 128-suite gap.
+- **Protolab 3:** identical since 2026-12-15, against fresh testssl.sh runs (see "The 128 cipher limit").
 
 Scan times, 4 scans at a time against s_servers that serve one connection at a time:
 

@@ -54,3 +54,29 @@ func TestOffers(t *testing.T) {
 		}
 	}
 }
+
+// TestSupports35 checks 3.5.9 against its s_client: `s_client -tls1_2 -cipher` with all of
+// TLS_CIPHER_OSSL_SUPPORTED (`openssl ciphers -s`) sent 89 suites, no PSK key exchange and no SRP.
+func TestSupports35(t *testing.T) {
+	OpenSSL35.load()
+	n := 0
+	for code, c := range OpenSSL35.ciphers {
+		if c.proto != "TLSv1.3" && OpenSSL35.Supports(code) {
+			n++
+			if !OpenSSL35.Offers(code, 0x0303) {
+				t.Errorf("%#04x is supported but not offered", code)
+			}
+		}
+	}
+	if n != 89 {
+		t.Errorf("%d TLS 1.2 suites supported, want 89", n)
+	}
+	for _, code := range []uint16{0x0094, 0xc035, 0x00ae, 0xc01d} { // RSA-PSK, ECDHE-PSK, PSK, SRP
+		if OpenSSL35.Supports(code) || OpenSSL35.Offers(code, 0x0303) {
+			t.Errorf("%#04x: supported or offered", code)
+		}
+	}
+	if !Bad102.Supports(0x008c) || !Bad102.Supports(0xc01d) { // PSK-AES128-CBC-SHA, SRP-AES-128-CBC-SHA
+		t.Error("1.0.2-bad has no -s: its TLS_CIPHER_OSSL_SUPPORTED lists PSK and SRP")
+	}
+}

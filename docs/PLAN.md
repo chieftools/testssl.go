@@ -158,6 +158,10 @@ Each is ported faithfully, with a comment where it lives:
   server sent the issuer's certificate; without that there is no `cert_ocspRevoked` at all.
 - The cipher categories file SSLv2's DES-CBC3-MD5 under LOW and only DES-CBC3-SHA under 3DES, and the
   OBSOLETED list loses 8 ciphers on servers with the 128 cipher limit bug (`SERVER_SIZE_LIMIT_BUG`).
+- The 128 cipher limit pretest is sent even when TLS 1.2's support is unknown, and testssl.sh offers such
+  a server at most 128 suites at a time anyway (`ciphers_by_strength` to any server); run_beast and
+  run_server_defaults change their lists for it. With 3.5.9 `TLS_CIPHER_OSSL_SUPPORTED` comes from
+  `openssl ciphers -s`, without PSK and SRP suites, which its s_client doesn't send.
 - The HTTP header checks (`internal/headers`):
   - HSTS: `max-age=0` and an empty or quoted-away value are "misconfiguration, specified not a number for
     max-age"; the "disabled" branch can't be reached.
@@ -240,12 +244,13 @@ Each is ported faithfully, with a comment where it lives:
    derived from the model (100% of the corpus) and measured (`Scan.Protocols`, `Scan.QUIC`), identical on
    the eighteen labs and five more for downgrades, NPN, ALPN, QUIC and the 128-suite limit, with each build.
    Client simulation too (`Scan.ClientSim`, 9.4 replayed hellos per server instead of 33), identical on the
-   corpus and on 26 labs with each build (the 128-suite proxy aside, below). TLS 1.0 and 1.1 handshakes are
+   corpus and on 26 labs with each build. TLS 1.0 and 1.1 handshakes are
    completed too (TLS 1.0's PRF, its chained CBC IVs, and 3DES, which such servers often pick), so servers
    that top out there get the HTTP request, resumption, renegotiation and ticketbleed like the others.
-   Known gaps: servers with the 128-suite limit (`Ciphers` starts with longer hellos and misses TLS 1.2
-   there), and SSLv3 handshakes, which aren't completed. No server of the corpus has either: none has the
-   limit, and none tops out below TLS 1.2.
+   Servers with the 128 cipher limit too (2026-12-15): once a long hello goes unanswered and the pretest
+   fails, `Ciphers` offers the suites in bundles of at most 128 as testssl.sh does, and the certificate and
+   BEAST lists follow testssl.sh's (docs/lab.md, "The 128 cipher limit"). Known gap: SSLv3 handshakes,
+   which aren't completed. No server of the corpus tops out below TLS 1.2.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`). Done:
    `report.Writer` writes testssl.sh's pretty JSON byte for byte (all 233 lab reports decode and encode to
@@ -253,9 +258,9 @@ Each is ported faithfully, with a comment where it lives:
    `internal/scan` runs the probes in the order their facts are needed: the service finding comes first in
    the report and needs the HTTP request, which needs to know about client authentication, so the first
    sections appear after the server defaults are measured. `cmd/testssl-go` takes Cert Chief's options and
-   refuses others. With those options, its reports and testssl.sh's are identical on 24 of the 26 lab
+   refuses others. With those options, its reports and testssl.sh's are identical on 25 of the 26 lab
    servers with each build (`cmd/reportdiff`), the TLS 1.0- and TLS 1.1-only servers included since
-   2026-12-09; the other two are the 128-suite gap and a lab artifact (docs/lab.md). The rating's vulnerability facts now come from the vulnerability findings in both the
+   2026-12-09 and the 128-suite proxy since 2026-12-15; the other one is a lab artifact (docs/lab.md). The rating's vulnerability facts now come from the vulnerability findings in both the
    oracle and the scan (`rating.Facts`). A scan testssl-go can't do like testssl.sh ends with fatal()'s
    `scanProblem` FATAL and "Scan interrupted", and without a scan result once the error comes before the
    first section, so a consumer that reads only the report sees an unfinished scan (testssl.sh's exit

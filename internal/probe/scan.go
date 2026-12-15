@@ -2,6 +2,8 @@ package probe
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/chieftools/testssl.go/internal/ciphers"
@@ -94,6 +96,11 @@ type seen struct {
 	// sessionProto is run_server_defaults' sessticket_proto: the protocol of the handshake the lifetime came
 	// from, or of the last successful handshake before.
 	sessionProto uint16
+	// pretest is determine_sizelimitbug's reply once sent, pretestList the TLS12_CIPHER list it offered.
+	pretest     *Reply
+	pretestList []uint16
+	// limited: the pretest failed, so Ciphers offers its suites in bundles of at most 128.
+	limited bool
 }
 
 // noteSessionProto records the protocol of a successful handshake of run_server_defaults while no session
@@ -180,6 +187,86 @@ func picked(r *Reply, p model.Protocol, offered []uint16) (uint16, bool) {
 	return 0, false
 }
 
+// maxSuites is the most cipher suites testssl.sh offers at a time to a server with the 128 cipher limit.
+const maxSuites = 128
+
+// errLimited: the server has the 128 cipher limit, found in the middle of a protocol's suites.
+var errLimited = errors.New("128 cipher limit")
+
+// bundles splits suites the way ciphers_by_strength and cipher_pref_check do for a server that can't take
+// more than 128: as few bundles as that needs, all of the same size but the last.
+func bundles(suites []uint16) [][]uint16 {
+	n := len(suites)
+	if n <= maxSuites {
+		return [][]uint16{suites}
+	}
+	num := (n + maxSuites - 1) / maxSuites
+	size := (n + num - 1) / num
+	var out [][]uint16
+	for i := 0; i < n; i += size {
+		out = append(out, suites[i:min(i+size, n)])
+	}
+	return out
+}
+
+// pretest sends determine_sizelimitbug's hello, 11 suites that aren't in TLS12_CIPHER and then
+// TLS12_CIPHER, 129 with the SCSV, unless the scan has sent it with the same list.
+func (sc *Scan) pretest(ctx context.Context, list []uint16) (*Reply, error) {
+	if sc.seen.pretest != nil && slices.Equal(list, sc.seen.pretestList) {
+		return sc.seen.pretest, nil
+	}
+	r, err := sc.send(ctx, Hello{Version: VersionTLS12, Ciphers: append(append([]uint16{}, sizeLimitOverflow...),
+		list...), SNI: sc.Target.SNI})
+	if err != nil {
+		return nil, err
+	}
+	sc.seen.pretest, sc.seen.pretestList = r, list
+	return r, nil
+}
+
+// sizeLimited reports whether the pretest fails, as testssl.sh's SERVER_SIZE_LIMIT_BUG.
+func sizeLimited(r *Reply) bool { return !(r.OK() && r.Version == 0x0303) }
+
+type sendFunc func(context.Context, model.Protocol, []uint16) (*Reply, error)
+
+// eliminate is eliminate for Ciphers, which knows of the 128 cipher limit: testssl.sh never offers a server
+// with the limit more than 128 suites at a time (ciphers_by_strength never offers more to any server), so
+// once the scan knows of the limit the suites go in bundles. Until then a hello of more than 128 suites
+// that gets no answer at all, neither a ServerHello nor an alert, sends the pretest (with TLS12_CIPHER:
+// the TLS 1.2 suites aren't known yet), and if that fails too, the protocol has to start over in bundles
+// (errLimited). The pretest is sent anyway when TLS 1.2 is offered, so a server that just closes on a long
+// hello costs nothing more.
+func (sc *Scan) eliminate(ctx context.Context, p model.Protocol, suites []uint16, send sendFunc, reject func(*Reply)) ([]found, error) {
+	if sc.seen.limited {
+		var out []found
+		for _, b := range bundles(suites) {
+			f, err := eliminate(ctx, p, b, send, reject)
+			out = append(out, f...)
+			if err != nil {
+				return out, err
+			}
+		}
+		return out, nil
+	}
+	watch := func(ctx context.Context, p model.Protocol, list []uint16) (*Reply, error) {
+		r, err := send(ctx, p, list)
+		if err != nil || len(list) <= maxSuites || r.OK() || r.Alert >= 0 {
+			return r, err
+		}
+		tlsDataLists()
+		pre, err := sc.pretest(ctx, tls12Ciphers)
+		if err != nil {
+			return r, err
+		}
+		if sizeLimited(pre) {
+			sc.seen.limited = true
+			return r, errLimited
+		}
+		return r, nil
+	}
+	return eliminate(ctx, p, suites, watch, reject)
+}
+
 type found struct {
 	code   uint16
 	reply  *Reply
@@ -188,7 +275,7 @@ type found struct {
 
 // eliminate offers the suites with send, takes the server's pick, removes it and repeats until the server
 // picks none of them. reject receives every reply without a pick.
-func eliminate(ctx context.Context, p model.Protocol, suites []uint16, send func(context.Context, model.Protocol, []uint16) (*Reply, error), reject func(*Reply)) ([]found, error) {
+func eliminate(ctx context.Context, p model.Protocol, suites []uint16, send sendFunc, reject func(*Reply)) ([]found, error) {
 	remaining := append([]uint16{}, suites...)
 	var out []found
 	for len(remaining) > 0 {
@@ -226,6 +313,9 @@ func eliminate(ctx context.Context, p model.Protocol, suites []uint16, send func
 // client chooses; with a single suite both picks are the same, which testssl.sh takes for a server order.
 // Per protocol, a hello with the first ChaCha20 suite before the server's first other suite shows whether
 // ChaCha20 is prioritized for clients that prefer it.
+//
+// A server with the 128 cipher limit gets its suites in bundles of at most 128 once the scan knows of the
+// limit (Scan.eliminate), as testssl.sh never offers it more at a time either.
 func (sc *Scan) Ciphers(ctx context.Context, s *model.Server) error {
 	sc.mark(s)
 	if s.Protocols == nil {
@@ -241,6 +331,9 @@ func (sc *Scan) Ciphers(ctx context.Context, s *model.Server) error {
 	anySocket := map[model.Protocol]bool{}
 	for _, p := range []model.Protocol{model.TLS13, model.TLS12, model.TLS11, model.TLS10, model.SSLv3} {
 		got, bySocket, downgraded, err := sc.enumerate(ctx, p)
+		if errors.Is(err, errLimited) {
+			got, bySocket, downgraded, err = sc.enumerate(ctx, p) // again, in bundles
+		}
 		if err != nil {
 			return err
 		}
@@ -327,7 +420,7 @@ func (sc *Scan) enumerate(ctx context.Context, p model.Protocol) (got []found, b
 			downgraded = true
 		}
 	}
-	if got, err = eliminate(ctx, p, ossl, sc.opensslHello, reject); err != nil {
+	if got, err = sc.eliminate(ctx, p, ossl, sc.opensslHello, reject); err != nil {
 		return nil, false, false, err
 	}
 	var rest []uint16
@@ -336,7 +429,7 @@ func (sc *Scan) enumerate(ctx context.Context, p model.Protocol) (got []found, b
 			rest = append(rest, c)
 		}
 	}
-	more, err := eliminate(ctx, p, rest, sc.socketHello, reject)
+	more, err := sc.eliminate(ctx, p, rest, sc.socketHello, reject)
 	if err != nil {
 		return nil, false, false, err
 	}
