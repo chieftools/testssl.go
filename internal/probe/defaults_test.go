@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -175,6 +176,48 @@ func TestHandshake12(t *testing.T) {
 			v, err := sc.resume12(context.Background(), false)
 			if err != nil || v != resumeSupported {
 				t.Errorf("resumption by ticket: %v %v", v, err)
+			}
+		})
+	}
+}
+
+// TestHandshake10 completes TLS 1.0 and 1.1 handshakes (s_client without a protocol option against a server
+// that stops there), with TLS 1.0's PRF and, for TLS 1.0, chained CBC IVs; 3DES with 1.0.2-bad's hello.
+func TestHandshake10(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version uint16
+		suite   uint16
+		build   *ossl.Build
+	}{
+		{"TLS 1.1 ECDHE-ECDSA-AES256-SHA", tls.VersionTLS11, tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ossl.OpenSSL35},
+		{"TLS 1.0 ECDHE-ECDSA-AES128-SHA", tls.VersionTLS10, tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ossl.OpenSSL35},
+		{"TLS 1.0 ECDHE-ECDSA-AES128-SHA, 1.0.2-bad", tls.VersionTLS10, tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ossl.Bad102},
+		{"TLS 1.1 ECDHE-RSA-DES-CBC3-SHA", tls.VersionTLS11, tls.TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA, ossl.Bad102},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &tls.Config{MinVersion: tc.version, MaxVersion: tc.version, CipherSuites: []uint16{tc.suite}}
+			if tc.suite == tls.TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA {
+				now := time.Now()
+				ca := testcert.NewCA(t, pkix.Name{CommonName: "Test CA"}, now)
+				key := testcert.RSAKey(t, 2048)
+				cfg.Certificates = []tls.Certificate{{Certificate: [][]byte{ca.Issue(t, testcert.Leaf("example.com", now.Add(-time.Hour), now.Add(time.Hour)), key)}, PrivateKey: key}}
+			}
+			sc := &Scan{D: NewDialer(), Target: Target{Addr: goServer(t, cfg), SNI: "example.com"}, OpenSSL: tc.build}
+			o := handshake12Opts{rangeHello: true}
+			hs, err := sc.handshake12(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hs.completed || hs.version != tc.version || len(hs.ticket) == 0 {
+				t.Fatalf("completed %v version %#x ticket %d bytes", hs.completed, hs.version, len(hs.ticket))
+			}
+			id, ticket := hs.session()
+			h := sc.hello12(o)
+			h.SessionID, h.TicketData = id, ticket
+			r, err := sc.send(context.Background(), h)
+			if err != nil || !bytes.Equal(r.SessionID, id) {
+				t.Errorf("resumption by ticket: session ID %x, want %x (%v)", r.SessionID, id, err)
 			}
 		})
 	}

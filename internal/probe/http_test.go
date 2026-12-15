@@ -14,19 +14,27 @@ import (
 	"github.com/chieftools/testssl.go/internal/ossl"
 )
 
-// TestHTTPGoServer sends testssl.sh's request over TLS 1.3 and over TLS 1.2 with each kind of record
-// protection, and reads the answer.
+// TestHTTPGoServer sends testssl.sh's request over TLS 1.3, and over TLS 1.2, 1.1 and 1.0 with each kind of
+// record protection, and reads the answer.
 func TestHTTPGoServer(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		max   uint16
 		suite uint16
+		build *ossl.Build // OpenSSL35 when nil; 3DES needs Bad102, whose hello offers it
 	}{
-		{"TLS 1.3", tls.VersionTLS13, 0},
-		{"TLS 1.2 AES-GCM", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
-		{"TLS 1.2 ChaCha20", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256},
-		{"TLS 1.2 AES-CBC", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA},
-		{"TLS 1.2 RSA key exchange", tls.VersionTLS12, tls.TLS_RSA_WITH_AES_256_GCM_SHA384},
+		{"TLS 1.3", tls.VersionTLS13, 0, nil},
+		{"TLS 1.2 AES-GCM", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, nil},
+		{"TLS 1.2 ChaCha20", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, nil},
+		{"TLS 1.2 AES-CBC", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, nil},
+		{"TLS 1.2 RSA key exchange", tls.VersionTLS12, tls.TLS_RSA_WITH_AES_256_GCM_SHA384, nil},
+		{"TLS 1.2 3DES", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA, ossl.Bad102},
+		{"TLS 1.1 AES-CBC", tls.VersionTLS11, tls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA, nil},
+		{"TLS 1.1 3DES", tls.VersionTLS11, tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA, ossl.Bad102},
+		{"TLS 1.0 AES-CBC", tls.VersionTLS10, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, nil},
+		{"TLS 1.0 AES-CBC, 1.0.2-bad", tls.VersionTLS10, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, ossl.Bad102},
+		{"TLS 1.0 RSA key exchange", tls.VersionTLS10, tls.TLS_RSA_WITH_AES_128_CBC_SHA, nil},
+		{"TLS 1.0 3DES", tls.VersionTLS10, tls.TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA, ossl.Bad102},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got *http.Request
@@ -35,13 +43,17 @@ func TestHTTPGoServer(t *testing.T) {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 				w.Write([]byte("<html>" + strings.Repeat("x", 40000) + "</html>"))
 			}))
-			srv.TLS = &tls.Config{MaxVersion: tc.max}
+			srv.TLS = &tls.Config{MinVersion: tls.VersionTLS10, MaxVersion: tc.max}
 			if tc.suite != 0 {
 				srv.TLS.CipherSuites = []uint16{tc.suite}
 			}
 			srv.StartTLS()
 			defer srv.Close()
-			sc := &Scan{D: NewDialer(), Target: Target{Addr: srv.Listener.Addr().String(), SNI: "example.com"}, OpenSSL: ossl.OpenSSL35}
+			build := tc.build
+			if build == nil {
+				build = ossl.OpenSSL35
+			}
+			sc := &Scan{D: NewDialer(), Target: Target{Addr: srv.Listener.Addr().String(), SNI: "example.com"}, OpenSSL: build}
 			s := &model.Server{}
 			before := time.Now().Unix()
 			if err := sc.HTTP(context.Background(), s, HTTPOptions{UserAgent: "CertChiefBot/1.0"}); err != nil {

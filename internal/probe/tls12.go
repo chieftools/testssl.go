@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/des"
 	"crypto/ecdh"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
@@ -31,10 +33,11 @@ import (
 // offering only the suites it implements: OpenSSL's default list (ECDHE, DHE and RSA key exchange; AES-GCM,
 // ChaCha20-Poly1305 and AES-CBC, with or without encrypt-then-mac).
 
-// suite12 is what the handshake needs to know of a TLS 1.2 cipher suite.
+// suite12 is what the handshake needs to know of a cipher suite. Those with an SHA-1 MAC work with TLS 1.0
+// and 1.1 too, where the PRF is TLS 1.0's whatever prf says.
 type suite12 struct {
 	kx     string // "ECDHE", "DHE" or "RSA"
-	cipher string // "gcm", "chacha" or "cbc"
+	cipher string // "gcm", "chacha", "cbc" (AES) or "3des"
 	keyLen int
 	mac    func() hash.Hash // for cbc
 	prf    func() hash.Hash
@@ -55,6 +58,65 @@ var suites12 = map[uint16]suite12{
 	0xc013: {"ECDHE", "cbc", 16, sha1.New, sha256.New}, 0xc014: {"ECDHE", "cbc", 32, sha1.New, sha256.New},
 	0x0033: {"DHE", "cbc", 16, sha1.New, sha256.New}, 0x0039: {"DHE", "cbc", 32, sha1.New, sha256.New},
 	0x002f: {"RSA", "cbc", 16, sha1.New, sha256.New}, 0x0035: {"RSA", "cbc", 32, sha1.New, sha256.New},
+	// 3DES, which servers that stop at TLS 1.0 or 1.1 often pick from s_client's ALL list
+	0xc008: {"ECDHE", "3des", 24, sha1.New, sha256.New}, 0xc012: {"ECDHE", "3des", 24, sha1.New, sha256.New},
+	0x0016: {"DHE", "3des", 24, sha1.New, sha256.New}, 0x000a: {"RSA", "3des", 24, sha1.New, sha256.New},
+}
+
+// legacyOK says whether the suite can be used with TLS 1.0 and 1.1: a CBC suite with an SHA-1 MAC.
+func (st suite12) legacyOK() bool {
+	return (st.cipher == "cbc" || st.cipher == "3des") && st.mac != nil && st.mac().Size() == sha1.Size
+}
+
+// canComplete12 says whether answer12 implements the protocol and suite the ServerHello r picked: TLS 1.2
+// with any suite of suites12, TLS 1.0 and 1.1 with those that are legacyOK. SSLv3 isn't implemented.
+func canComplete12(r *Reply) bool {
+	st, ok := suites12[r.Cipher]
+	switch {
+	case !ok:
+		return false
+	case r.Version == 0x0303:
+		return true
+	case r.Version == 0x0301 || r.Version == 0x0302:
+		return st.legacyOK()
+	}
+	return false
+}
+
+// prfFunc is the PRF of a protocol version: TLS 1.2's with the suite's hash, or TLS 1.0's.
+type prfFunc func(secret []byte, label string, seed []byte, n int) []byte
+
+func (st suite12) prfFor(version uint16) prfFunc {
+	if version >= 0x0303 {
+		return func(secret []byte, label string, seed []byte, n int) []byte {
+			return prf12(st.prf, secret, label, seed, n)
+		}
+	}
+	return prf10
+}
+
+// transcriptHash is the hash of the handshake messages for the Finished and the extended master secret:
+// the PRF's hash with TLS 1.2, MD5 followed by SHA-1 before.
+func (st suite12) transcriptHash(version uint16, b []byte) []byte {
+	if version >= 0x0303 {
+		x := st.prf()
+		x.Write(b)
+		return x.Sum(nil)
+	}
+	m, s := md5.Sum(b), sha1.Sum(b)
+	return append(m[:], s[:]...)
+}
+
+// prf10 is the PRF of TLS 1.0 and 1.1 (RFC 2246 5): P_MD5 with the secret's first half XOR P_SHA-1 with its
+// second half, the halves overlapping by a byte for an odd length.
+func prf10(secret []byte, label string, seed []byte, n int) []byte {
+	half := (len(secret) + 1) / 2
+	out := prf12(md5.New, secret[:half], label, seed, n)
+	x := prf12(sha1.New, secret[len(secret)-half:], label, seed, n)
+	for i := range out {
+		out[i] ^= x[i]
+	}
+	return out
 }
 
 // the curves of the TLS 1.2 handshake: OpenSSL's default list without X448, which Go lacks
@@ -110,6 +172,8 @@ type hs12 struct {
 	ticket   []byte
 	lifetime uint32
 	sawCert  bool
+	// finished is the record body of the server's encrypted Finished, which TLS 1.0's IV chain goes through
+	finished []byte
 }
 
 // session is what s_client would write with -sess_out: nil when OpenSSL wouldn't (no session ID, no
@@ -182,9 +246,7 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	if !ok {
 		return
 	}
-	msg := record(0x16, f.flight)
-	msg = append(msg, 0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
-	msg = append(msg, f.w.seal(0x16, f.fin)...)
+	msg := append(f.plain(), f.w.seal(0x16, f.fin)...)
 	if _, err := c.Write(msg); err != nil {
 		return
 	}
@@ -192,6 +254,7 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 		c.SetReadDeadline(r.started.Add(httpWait))
 	}
 	readFinish12(c, out, nil)
+	f.rd.pastFinished(out.finished)
 	if h.Request == nil && out.completed {
 		// s_client's SSL_shutdown at the end of its stdin: without the close_notify a server can take the
 		// connection as failed and drop the session from its cache (s_server -www does)
@@ -207,23 +270,34 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	r.App = readApp(c, r.started.Add(httpWait), f.rd.open, nil)
 }
 
-// flight12 is the client's answer to the server flight of a TLS 1.2 handshake, and the record protection
-// that follows its ChangeCipherSpec.
+// flight12 is the client's answer to the server flight of a TLS 1.0 to 1.2 handshake, and the record
+// protection that follows its ChangeCipherSpec.
 type flight12 struct {
-	flight []byte // an empty Certificate when the server asked for one, and the ClientKeyExchange
-	fin    []byte // the Finished
-	vd     []byte // its verify_data, which a renegotiation repeats (RFC 5746)
-	w      *writer12
-	rd     *writer12 // the server's direction, past its Finished
+	version uint16
+	flight  []byte // an empty Certificate when the server asked for one, and the ClientKeyExchange
+	fin     []byte // the Finished
+	vd      []byte // its verify_data, which a renegotiation repeats (RFC 5746)
+	w       *writer12
+	rd      *writer12 // the server's direction, past its Finished
+}
+
+// plain is the flight and the ChangeCipherSpec as records of the negotiated version, before the Finished.
+func (f *flight12) plain() []byte {
+	msg := recordV(0x16, f.version, f.flight)
+	return append(msg, recordV(0x14, f.version, []byte{1})...)
 }
 
 // answer12 computes the answer to the server flight r of the handshake that the ClientHello message ch
 // began; ok is false when it can't be completed (a suite or key exchange that isn't implemented).
 func answer12(r *Reply, ch []byte) (*flight12, bool) {
 	st, ok := suites12[r.Cipher]
-	if !ok || r.Version != 0x0303 || !r.HelloDone {
+	switch {
+	case !ok || !r.HelloDone:
+		return nil, false
+	case !canComplete12(r):
 		return nil, false
 	}
+	prf := st.prfFor(r.Version)
 	transcript := append([]byte{}, ch...)
 	var ske []byte
 	for _, m := range r.raw {
@@ -243,30 +317,28 @@ func answer12(r *Reply, ch []byte) (*flight12, bool) {
 	flight = append(flight, 16, byte(len(cke)>>16), byte(len(cke)>>8), byte(len(cke)))
 	flight = append(flight, cke...)
 	transcript = append(transcript, flight...)
-	sum := func(b []byte) []byte {
-		x := st.prf()
-		x.Write(b)
-		return x.Sum(nil)
-	}
+	sum := func(b []byte) []byte { return st.transcriptHash(r.Version, b) }
 	var master []byte
 	clientRandom := ch[6:38]
 	if _, ems := r.Extension(0x0017); ems {
-		master = prf12(st.prf, pms, "extended master secret", sum(transcript), 48)
+		master = prf(pms, "extended master secret", sum(transcript), 48)
 	} else {
-		master = prf12(st.prf, pms, "master secret", append(append([]byte{}, clientRandom...), r.Random...), 48)
+		master = prf(pms, "master secret", append(append([]byte{}, clientRandom...), r.Random...), 48)
 	}
-	w := newWriter12(st, master, clientRandom, r.Random, r.Extension, false)
-	rd := newWriter12(st, master, clientRandom, r.Random, r.Extension, true)
+	w := newWriter12(st, r.Version, master, clientRandom, r.Random, r.Extension, false)
+	rd := newWriter12(st, r.Version, master, clientRandom, r.Random, r.Extension, true)
 	if w == nil || rd == nil {
 		return nil, false
 	}
 	rd.seq = 1 // the server's Finished is record 0
-	vd := prf12(st.prf, master, "client finished", sum(transcript), 12)
-	return &flight12{flight: flight, fin: append([]byte{20, 0, 0, 12}, vd...), vd: vd, w: w, rd: rd}, true
+	vd := prf(master, "client finished", sum(transcript), 12)
+	return &flight12{version: r.Version, flight: flight, fin: append([]byte{20, 0, 0, 12}, vd...), vd: vd, w: w,
+		rd: rd}, true
 }
 
-func record(typ byte, body []byte) []byte {
-	return append([]byte{typ, 0x03, 0x03, byte(len(body) >> 8), byte(len(body))}, body...)
+// recordV is a record of the protocol version v.
+func recordV(typ byte, v uint16, body []byte) []byte {
+	return append([]byte{typ, byte(v >> 8), byte(v), byte(len(body) >> 8), byte(len(body))}, body...)
 }
 
 // keyExchange12 returns the premaster secret and the body of the ClientKeyExchange.
@@ -342,7 +414,10 @@ func keyExchange12(kx string, ske []byte, certs [][]byte) (pms, cke []byte) {
 
 // writer12 protects the client's records.
 type writer12 struct {
-	st     suite12
+	st      suite12
+	version uint16
+	// iv is TLS 1.0's IV for CBC: from the key block, then the last ciphertext block of the previous record
+	iv     []byte
 	aead   cipher.AEAD
 	block  cipher.Block
 	salt   []byte // GCM: the implicit part of the nonce; ChaCha20: the IV
@@ -352,7 +427,8 @@ type writer12 struct {
 }
 
 // newWriter12 makes the record protection of the client's direction, or of the server's with server.
-func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func(uint16) ([]byte, bool), server bool) *writer12 {
+func newWriter12(st suite12, version uint16, master, clientRandom, serverRandom []byte, ext func(uint16) ([]byte, bool),
+	server bool) *writer12 {
 	macLen := 0
 	if st.mac != nil {
 		macLen = st.mac().Size()
@@ -363,15 +439,23 @@ func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func
 		ivLen = 4
 	case "chacha":
 		ivLen = 12
+	case "cbc":
+		if version < 0x0302 {
+			ivLen = aes.BlockSize
+		}
+	case "3des":
+		if version < 0x0302 {
+			ivLen = des.BlockSize
+		}
 	}
-	kb := prf12(st.prf, master, "key expansion", append(append([]byte{}, serverRandom...), clientRandom...),
+	kb := st.prfFor(version)(master, "key expansion", append(append([]byte{}, serverRandom...), clientRandom...),
 		2*macLen+2*st.keyLen+2*ivLen)
 	// key block: client MAC key, server MAC key, client key, server key, client IV, server IV
 	side := 0
 	if server {
 		side = 1
 	}
-	w := &writer12{st: st, macKey: kb[side*macLen : (side+1)*macLen]}
+	w := &writer12{st: st, version: version, macKey: kb[side*macLen : (side+1)*macLen]}
 	key := kb[2*macLen+side*st.keyLen : 2*macLen+(side+1)*st.keyLen]
 	iv := kb[2*macLen+2*st.keyLen+side*ivLen : 2*macLen+2*st.keyLen+(side+1)*ivLen]
 	var err error
@@ -390,11 +474,19 @@ func newWriter12(st suite12, master, clientRandom, serverRandom []byte, ext func
 			return nil
 		}
 		w.salt = iv
-	case "cbc":
-		if w.block, err = aes.NewCipher(key); err != nil {
+	case "cbc", "3des":
+		if st.cipher == "cbc" {
+			w.block, err = aes.NewCipher(key)
+		} else {
+			w.block, err = des.NewTripleDESCipher(key)
+		}
+		if err != nil {
 			return nil
 		}
 		_, w.etm = ext(0x0016)
+		if ivLen > 0 {
+			w.iv = append([]byte{}, iv...)
+		}
 	}
 	return w
 }
@@ -404,22 +496,28 @@ func (w *writer12) seal(typ byte, pt []byte) []byte {
 	var seq [8]byte
 	binary.BigEndian.PutUint64(seq[:], w.seq)
 	w.seq++
-	ad := func(n int) []byte { return append(append([]byte{}, seq[:]...), typ, 0x03, 0x03, byte(n>>8), byte(n)) }
+	v := w.version
+	ad := func(n int) []byte {
+		return append(append([]byte{}, seq[:]...), typ, byte(v>>8), byte(v), byte(n>>8), byte(n))
+	}
 	switch {
 	case w.aead != nil && w.st.cipher == "gcm":
 		nonce := append(append([]byte{}, w.salt...), seq[:]...)
-		return record(typ, w.aead.Seal(append([]byte{}, seq[:]...), nonce, pt, ad(len(pt))))
+		return recordV(typ, v, w.aead.Seal(append([]byte{}, seq[:]...), nonce, pt, ad(len(pt))))
 	case w.aead != nil:
 		nonce := append([]byte{}, w.salt...)
 		for i := range seq {
 			nonce[4+i] ^= seq[i]
 		}
-		return record(typ, w.aead.Seal(nil, nonce, pt, ad(len(pt))))
+		return recordV(typ, v, w.aead.Seal(nil, nonce, pt, ad(len(pt))))
 	}
 	bs := w.block.BlockSize()
-	iv := make([]byte, bs)
-	if _, err := rand.Read(iv); err != nil {
-		return nil
+	iv := w.iv // TLS 1.0: implicit
+	if iv == nil {
+		iv = make([]byte, bs)
+		if _, err := rand.Read(iv); err != nil {
+			return nil
+		}
 	}
 	mac := hmac.New(w.st.mac, w.macKey)
 	data := append([]byte{}, pt...)
@@ -435,12 +533,30 @@ func (w *writer12) seal(typ byte, pt []byte) []byte {
 	ct := make([]byte, len(data))
 	cipher.NewCBCEncrypter(w.block, iv).CryptBlocks(ct, data)
 	body := append(iv, ct...)
+	if w.iv != nil {
+		body = ct
+		w.iv = append([]byte{}, ct[len(ct)-bs:]...)
+	}
 	if w.etm {
 		mac.Write(ad(len(body)))
 		mac.Write(body)
 		body = mac.Sum(body)
 	}
-	return record(typ, body)
+	return recordV(typ, v, body)
+}
+
+// pastFinished takes the server's Finished record, which isn't opened, into TLS 1.0's IV chain: its last
+// ciphertext block is the IV of the next record.
+func (w *writer12) pastFinished(body []byte) {
+	if w.iv == nil {
+		return
+	}
+	if w.etm {
+		body = body[:max(0, len(body)-w.st.mac().Size())]
+	}
+	if n := len(w.iv); len(body) >= n {
+		w.iv = append([]byte{}, body[len(body)-n:]...)
+	}
 }
 
 // open removes the protection of one record of the server; MACs are not checked (testssl.sh only reads).
@@ -481,11 +597,21 @@ func (w *writer12) open(hdr, body []byte) (byte, []byte, error) {
 		}
 		body = body[:len(body)-macLen]
 	}
-	if len(body) < 2*bs || len(body)%bs != 0 {
+	iv := w.iv // TLS 1.0: implicit
+	if iv == nil {
+		if len(body) < bs {
+			return 0, nil, errMalformed
+		}
+		iv, body = body[:bs], body[bs:]
+	}
+	if len(body) < bs || len(body)%bs != 0 {
 		return 0, nil, errMalformed
 	}
-	pt := make([]byte, len(body)-bs)
-	cipher.NewCBCDecrypter(w.block, body[:bs]).CryptBlocks(pt, body[bs:])
+	if w.iv != nil {
+		w.iv = append([]byte{}, body[len(body)-bs:]...)
+	}
+	pt := make([]byte, len(body))
+	cipher.NewCBCDecrypter(w.block, iv).CryptBlocks(pt, body)
 	pad := int(pt[len(pt)-1]) + 1
 	if pad > len(pt) {
 		return 0, nil, errMalformed
@@ -532,6 +658,7 @@ func readFinish12(c net.Conn, out *hs12, open func(hdr, body []byte) (byte, []by
 		case 0x16:
 			if ccs {
 				out.completed = true // the encrypted Finished
+				out.finished = body
 				return
 			}
 			hs = append(hs, body...)

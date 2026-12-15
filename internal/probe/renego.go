@@ -136,14 +136,13 @@ func (h renegoHello) complete12(c net.Conn, r *Reply, ch []byte) {
 	if !ok {
 		return
 	}
-	msg := record(0x16, f.flight)
-	msg = append(msg, 0x14, 0x03, 0x03, 0x00, 0x01, 0x01)
-	msg = append(msg, f.w.seal(0x16, f.fin)...)
+	msg := append(f.plain(), f.w.seal(0x16, f.fin)...)
 	if _, err := c.Write(msg); err != nil {
 		return
 	}
 	first := &hs12{}
 	readFinish12(c, first, nil)
+	f.rd.pastFinished(first.finished)
 	if !first.completed {
 		return
 	}
@@ -220,6 +219,7 @@ func (h renegoHello) renegotiate(c net.Conn, f *flight12, ch []byte) (*flight12,
 	}
 	done := &hs12{}
 	readFinish12(c, done, f.rd.open)
+	next.rd.pastFinished(done.finished)
 	return next, done.completed
 }
 

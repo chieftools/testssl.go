@@ -86,8 +86,7 @@ func httpUnsupported(r *Reply) error {
 	switch {
 	case r.App != nil, !r.OK():
 		return nil
-	case r.Version >= 0x0304 && !r.Decrypted, r.Version <= 0x0303 && suites12[r.Cipher].kx == "",
-		r.Version < 0x0303:
+	case r.Version >= 0x0304 && !r.Decrypted, r.Version <= 0x0303 && !canComplete12(r):
 		return fmt.Errorf("%w (version %#04x, suite %#04x)", ErrHTTPUnsupported, r.Version, r.Cipher)
 	}
 	return nil

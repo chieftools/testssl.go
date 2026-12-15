@@ -291,8 +291,9 @@ All 52 cases are identical on TLS 1.3, and the 5 run on TLS 1.2 (CBC with HMAC-S
 1 connection for the request. The answers and testssl.sh's reports are the golden files of
 `internal/headers/testdata/lab`, which `go test` replays without a network.
 
-Not done yet: the request on servers with only TLS 1.0 or 1.1, or with a TLS 1.2 suite outside the ones
-`internal/probe/tls12.go` implements (`probe.ErrHTTPUnsupported`). testssl.go also assumes that testssl.sh's
+Not done yet: the request on servers with only SSLv3, or with a suite outside the ones
+`internal/probe/tls12.go` implements (`probe.ErrHTTPUnsupported`); TLS 1.0 and 1.1 are done since 2026-12-09
+(see Whole reports). testssl.go also assumes that testssl.sh's
 repeat of the request gets the same answer; on a server that answers differently each time, they can differ.
 
 ## Protocol answers, NPN, ALPN and QUIC (run_protocols, determine_sizelimitbug, run_npn, run_alpn)
@@ -350,8 +351,8 @@ Two gaps showed up besides:
   128 suites, so behind the proxy it misses TLS 1.2 and reports a TLS 1.3-only server, where testssl.sh
   (whose detection uses `TLS12_CIPHER`, 118 suites) finds TLS 1.2 and adapts several tests. No server of the
   corpus has the limit (old Cisco ASA and ACE had it); it's in docs/PLAN.md.
-- **TLS 1.0 and 1.1-only servers**: testssl.go doesn't complete a TLS 1.0 or 1.1 handshake yet, so the
-  resumption, HTTP and later findings differ there. These labs also showed `cert_keyUsage` counting
+- **TLS 1.0 and 1.1-only servers**: testssl.go now completes TLS 1.0 and 1.1 handshakes (2026-12-09), so the
+  resumption, HTTP and later findings match there too (see Whole reports). These labs also showed `cert_keyUsage` counting
   anonymous suites (AECDH) as key agreement with the certificate, a HIGH finding testssl.sh doesn't make; its
   certificate handshakes offer only `aRSA:eRSA:aDSS:aDH:aECDH:aECDSA`. Fixed.
 
@@ -532,16 +533,18 @@ out.
 
 | Servers | 1.0.2-bad | 3.5.9 |
 |---|---|---|
-| labs 1 to 18, client simulation lab 0 to 2, protolab 2 | identical (22) | identical (22) |
-| protolab 0 (QUIC server) | QUIC only | QUIC only |
-| protolab 1 and 4 (TLS 1.1 and TLS 1.0 only) | `scanProblem` | `scanProblem` |
+| labs 1 to 18, client simulation lab 0 to 2, protolab 2 and 4 (TLS 1.0 only) | identical (23) | identical (23) |
+| protolab 0 (QUIC server), protolab 1 (TLS 1.1 only, with a QUIC server) | QUIC only | QUIC only |
 | protolab 3 (128-suite proxy) | 94 differences | 94 differences |
 
 - **Protolab 0:** testssl.sh in Docker can't reach the QUIC server (UDP doesn't cross Docker's host network,
   see above). testssl-go, run natively, gets "offered", as native testssl.sh does.
-- **Protolab 1 and 4 (TLS 1.0/1.1-only):** testssl-go stops at the HTTP request: it can't complete a TLS 1.0 or
-  1.1 handshake yet. The report it leaves is valid: the loose finding `scanProblem` FATAL with the reason,
-  no scan result, and "Scan interrupted".
+- **Protolab 1 and 4 (TLS 1.1/1.0-only):** identical since 2026-12-09, when the TLS 1.2 handshake code learned
+  TLS 1.0 and 1.1 (`internal/probe/tls12.go`: TLS 1.0's MD5/SHA-1 PRF and transcript hash, the version in
+  record headers and MACs, TLS 1.0's IV chain, which also runs through the server's unopened Finished, and
+  the 3DES suites) and ticketbleed took testssl.sh's `tls_proto` (the highest protocol offered). Checked
+  against a fresh testssl.sh run, since `cert_expirationStatus` counts days: protolab 4 identical, protolab
+  1 differs only in QUIC. All other servers unchanged with both builds.
 - **Protolab 3:** the 128-suite gap.
 
 Scan times, 4 scans at a time against s_servers that serve one connection at a time:

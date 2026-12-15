@@ -240,10 +240,12 @@ Each is ported faithfully, with a comment where it lives:
    derived from the model (100% of the corpus) and measured (`Scan.Protocols`, `Scan.QUIC`), identical on
    the eighteen labs and five more for downgrades, NPN, ALPN, QUIC and the 128-suite limit, with each build.
    Client simulation too (`Scan.ClientSim`, 9.4 replayed hellos per server instead of 33), identical on the
-   corpus and on 26 labs with each build (the 128-suite proxy aside, below). Known gaps: servers with the
-   128-suite limit (`Ciphers` starts with longer hellos and misses TLS 1.2 there), and TLS 1.0 and 1.1
-   handshakes, which aren't completed yet. No server of the corpus has either: none has the limit, and none
-   tops out below TLS 1.2.
+   corpus and on 26 labs with each build (the 128-suite proxy aside, below). TLS 1.0 and 1.1 handshakes are
+   completed too (TLS 1.0's PRF, its chained CBC IVs, and 3DES, which such servers often pick), so servers
+   that top out there get the HTTP request, resumption, renegotiation and ticketbleed like the others.
+   Known gaps: servers with the 128-suite limit (`Ciphers` starts with longer hellos and misses TLS 1.2
+   there), and SSLv3 handshakes, which aren't completed. No server of the corpus has either: none has the
+   limit, and none tops out below TLS 1.2.
 3. **Report writer** with incremental sections, and a `testssl-go` command with the flags Cert Chief uses
    (including the `DAYS2WARN1=14 DAYS2WARN2=7` environment, `serverdefaults.Options`). Done:
    `report.Writer` writes testssl.sh's pretty JSON byte for byte (all 233 lab reports decode and encode to
@@ -251,9 +253,9 @@ Each is ported faithfully, with a comment where it lives:
    `internal/scan` runs the probes in the order their facts are needed: the service finding comes first in
    the report and needs the HTTP request, which needs to know about client authentication, so the first
    sections appear after the server defaults are measured. `cmd/testssl-go` takes Cert Chief's options and
-   refuses others. With those options, its reports and testssl.sh's are identical on 22 of the 26 lab
-   servers with each build (`cmd/reportdiff`); the other four are the known gaps above and a lab artifact
-   (docs/lab.md). The rating's vulnerability facts now come from the vulnerability findings in both the
+   refuses others. With those options, its reports and testssl.sh's are identical on 24 of the 26 lab
+   servers with each build (`cmd/reportdiff`), the TLS 1.0- and TLS 1.1-only servers included since
+   2026-12-09; the other two are the 128-suite gap and a lab artifact (docs/lab.md). The rating's vulnerability facts now come from the vulnerability findings in both the
    oracle and the scan (`rating.Facts`). A scan testssl-go can't do like testssl.sh ends with fatal()'s
    `scanProblem` FATAL and "Scan interrupted", and without a scan result once the error comes before the
    first section, so a consumer that reads only the report sees an unfinished scan (testssl.sh's exit

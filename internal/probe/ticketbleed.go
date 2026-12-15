@@ -47,11 +47,22 @@ func (sc *Scan) optionsHello12(rangeHello bool) OpenSSLHello {
 }
 
 func (sc *Scan) ticketbleed(ctx context.Context, s *model.Server) (model.Verdict, error) {
-	if !s.Offers(model.TLS12) {
-		return model.Verdict{}, ErrProbeUnsupported // TLS 1.1 and lower: no handshake completion yet
+	// tls_proto and tls_hexcode: the highest protocol below TLS 1.3 the server offers
+	var version byte
+	switch {
+	case s.Offers(model.TLS12):
+		version = VersionTLS12
+	case s.Offers(model.TLS11):
+		version = VersionTLS11
+	case s.Offers(model.TLS10):
+		version = VersionTLS10
+	default:
+		return model.Verdict{}, ErrProbeUnsupported // SSLv3: no handshake completion
 	}
+	h := sc.optionsHello12(false)
+	h.Version = version
 	out := &hs12{}
-	r, err := sc.send(ctx, handshake12Hello{OpenSSLHello: sc.optionsHello12(false), out: out})
+	r, err := sc.send(ctx, handshake12Hello{OpenSSLHello: h, out: out})
 	if err != nil {
 		return model.Verdict{}, err
 	}
@@ -63,7 +74,7 @@ func (sc *Scan) ticketbleed(ctx context.Context, s *model.Server) (model.Verdict
 	if !out.completed || len(out.ticket) == 0 {
 		return model.Verdict{Severity: "OK", Finding: "not vulnerable"}, nil // no session tickets
 	}
-	hello, sent := ticketbleedHello(0x03, ticketDump(out.ticket, !sc.ossl().TLS13))
+	hello, sent := ticketbleedHello(version, ticketDump(out.ticket, !sc.ossl().TLS13))
 	if !sent {
 		// printf stopped at a broken escape: the server waits for the rest of the record, and sockread
 		// gets nothing ("reply empty")
