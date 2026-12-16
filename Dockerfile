@@ -8,7 +8,7 @@
 #	docker run --rm -v "$PWD:/output" testssl-go --jsonfile-pretty /output/r.json --ip 192.0.2.1 --nodns none example.com:443
 #
 # The build stage runs on the build machine and cross-compiles, so a multi-arch build needs no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
