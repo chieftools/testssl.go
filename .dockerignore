@@ -1,0 +1,6 @@
+# Local build output and scratch files stay out of the image's build, so the binary's VCS state is the commit's
+/testssl-go
+/probecheck
+/corpus/
+*.json.gz
+internal/probe/renego_lab_test.go

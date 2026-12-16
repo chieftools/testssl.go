@@ -26,6 +26,9 @@ DAYS2WARN1=14 DAYS2WARN2=7 ./testssl-go --jsonfile-pretty out.json --htmlfile ou
     --ip 192.0.2.1 example.com:443
 ```
 
+The `Dockerfile` builds an image of the static binary (about 12 MB) for Cert Chief's shadow mode, see
+[docs/shadow.md](docs/shadow.md).
+
 testssl-go makes no DNS queries, so `--nodns none` and `--ip` are required. `--openssl-build 3.5.9`
 reproduces the image's OpenSSL 3.5.9 instead of the bundled 1.0.2-bad. Other testssl.sh options are refused.
 
@@ -74,7 +77,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report, and upgrade old reports to current texts (`drift.go`) |
 | `internal/scan` | a whole scan: the probes in the order their facts are needed, each section as soon as it's final |
 | `cmd/testssl-go` | the command: Cert Chief's testssl.sh options, the report written as the scan goes |
-| `cmd/reportdiff` | compare two reports section by section, for the lab and for shadow mode |
+| `cmd/reportdiff` | compare two reports section by section, for the lab, or a directory of shadow mode pairs per finding ID ([docs/shadow.md](docs/shadow.md)) |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |
 | `cmd/probecheck` | scan a lab server and compare the model with a testssl.sh report of it |
 | `cmd/hellolog` | lab proxy: counts connections and logs every ClientHello |

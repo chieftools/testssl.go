@@ -258,9 +258,9 @@ Each is ported faithfully, with a comment where it lives:
    `internal/scan` runs the probes in the order their facts are needed: the service finding comes first in
    the report and needs the HTTP request, which needs to know about client authentication, so the first
    sections appear after the server defaults are measured. `cmd/testssl-go` takes Cert Chief's options and
-   refuses others. With those options, its reports and testssl.sh's are identical on 25 of the 26 lab
+   refuses others. With those options, its reports and testssl.sh's are identical on 24 of the 26 lab
    servers with each build (`cmd/reportdiff`), the TLS 1.0- and TLS 1.1-only servers included since
-   2026-12-09 and the 128-suite proxy since 2026-12-15; the other one is a lab artifact (docs/lab.md). The rating's vulnerability facts now come from the vulnerability findings in both the
+   2026-12-09 and the 128-suite proxy since 2026-12-15; the other two differ only in QUIC, a lab artifact (docs/lab.md; whole lab rerun 2026-12-15). The rating's vulnerability facts now come from the vulnerability findings in both the
    oracle and the scan (`rating.Facts`). A scan testssl-go can't do like testssl.sh ends with fatal()'s
    `scanProblem` FATAL and "Scan interrupted", and without a scan result once the error comes before the
    first section, so a consumer that reads only the report sees an unfinished scan (testssl.sh's exit
@@ -274,8 +274,10 @@ Each is ported faithfully, with a comment where it lives:
    keep: the target of a redirect, how many renegotiations a server allowed, why ticketbleed is not
    vulnerable, the "inconclusive" cipher order note, the temporary file of a failed HTTP request, the
    HttpOnly count (below), and production pages' dropped last list entry (below).
-4. **Shadow mode** in Cert Chief: run both for a share of scans and diff with the normaliser of
-   `cmd/corpuscheck` (it ignores IDs that change on every scan, like `HTTP_headerTime`).
+4. **Shadow mode** (in progress, docs/shadow.md): for a share of Cert Chief's scans, scan the same IP
+   address again with the testssl.go image (the `Dockerfile`) and the same options, and compare the pairs per
+   finding ID with `reportdiff -pairs`, with testssl.sh's texts upgraded (`oracle.Upgrade`) and the texts
+   that change between two scans ignored. Next: publish the image, collect pairs.
 5. **Switch** Cert Chief to testssl.go, keeping testssl.sh as a fallback.
 
 ## Decisions still open

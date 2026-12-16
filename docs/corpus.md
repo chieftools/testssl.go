@@ -77,3 +77,26 @@ The vulnerability checks need 7.3 probes per server on average (`-section vulns`
 the 21 checks is decided from the model: BREACH and opossum (both HTTP) on every server, CCS, CRIME and the
 two renegotiation checks on all but TLS 1.3-only servers, Ticketbleed on 89% (session tickets), the
 TLS_FALLBACK_SCSV probe on 23% (servers with a protocol below TLS 1.2), ROBOT on 19% (RSA key transport).
+
+## The corpus of 2026-12-15
+
+A new copy, after the old one was lost: 2,801 reports (2,452 of them 3.3dev), 1,286 since 2026-12-04, and
+360 HTML pages of scans since 2026-12-08. Since 2026-12-04:
+
+| Check | Identical |
+|---|---|
+| Rating | 1,285 of 1,286 (99.92%) |
+| Cipher categories | 1,286 of 1,286 (100%) |
+| Forward secrecy | 1,282 of 1,286 (99.69%) |
+| Server defaults | 1,285 of 1,286 (99.92%) |
+| Vulnerabilities | 1,286 of 1,286 (100%) |
+| Pretest and protocols | 1,285 of 1,286 (99.92%) |
+| Server preferences | 1,286 of 1,286 (100%) |
+| Client simulations | 1,281 of 1,286 (99.61%) |
+| HTML pages (`TESTSSL_HTML_PAGES`) | 90,266 of 90,602 lines (99.63%) |
+
+The differences are of the kinds above: four addresses of one anycast load balancer where testssl.sh's TLS 1.3
+detection failed (forward secrecy and client simulations), a TLS 1.3 grade warning from a failed probe, an
+expiry count a day apart, and one new kind: a report without a `TLS1_1` finding at all. `run_protocols`
+writes none when `tls_sockets` returns a code it has no case for (`*)`, "unexpected value") or 7 with
+sockets, so a failed TLS 1.1 probe leaves the protocol out of the JSON.
