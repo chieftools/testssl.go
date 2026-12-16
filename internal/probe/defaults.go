@@ -452,9 +452,17 @@ func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 	if !b.TLS13 {
 		b, suites = b.TLS13Build(), osslTLS13Default
 	}
+	host := s.Hostname
+	if host == "" {
+		host = sc.Target.SNI
+	}
+	request := []byte(fmt.Sprintf(earlyDataGETFormat, host))
 	t := sc.seen.spare
 	if t == nil {
-		r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: suites, SNI: sc.Target.SNI, Complete: true, Build: b})
+		// s_client sends the request it reads from stdin and, with -ign_eof, reads until the server closes:
+		// some servers (Cloudflare's) send their tickets only with the answer, none after the handshake alone
+		r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: suites, SNI: sc.Target.SNI, Complete: true, Build: b,
+			Request: request})
 		if err != nil {
 			return err
 		}
@@ -468,12 +476,8 @@ func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 		s.Probes["early_data"] = noEarly
 		return nil
 	}
-	host := s.Hostname
-	if host == "" {
-		host = sc.Target.SNI
-	}
 	r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: suites, SNI: sc.Target.SNI, PSK: t,
-		EarlyData: []byte(fmt.Sprintf(earlyDataGETFormat, host)), Decrypt: true, Build: b})
+		EarlyData: request, Decrypt: true, Build: b})
 	if err != nil {
 		return err
 	}

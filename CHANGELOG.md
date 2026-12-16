@@ -9,6 +9,10 @@ Unreleased section, then move them into a versioned section with
 
 ## [Unreleased]
 
+### Fixed
+
+- The TLS 1.3 early data (0-RTT) check sends its HTTP request on the connection that gets the session, as testssl.sh does. Servers that only send session tickets along with an answer, like Cloudflare's, got `early_data` "check failed (no session data)" instead of testssl.sh's "No early data".
+
 ## [0.1.0]
 
 ### Added
