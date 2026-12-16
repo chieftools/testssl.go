@@ -4,7 +4,8 @@ A Go translation of [testssl.sh](https://github.com/testssl/testssl.sh), the TLS
 Wetter and contributors. testssl-go scans a server and writes the same JSON report and HTML page as testssl.sh
 3.3dev, with far fewer connections and a fraction of the CPU: one static binary, no OpenSSL, no forks.
 
-> **testssl.go is not part of the testssl.sh project, and the testssl.sh project neither made nor endorses it.**
+> [!IMPORTANT]
+> testssl.go is not part of the testssl.sh project, and the testssl.sh project neither made nor endorses it.
 > Report problems with testssl-go [here](https://github.com/chieftools/testssl.go/issues), not to testssl.sh.
 > All credit for what is tested, and how, goes to testssl.sh's authors: see [Credits and license](#credits-and-license).
 
@@ -113,6 +114,12 @@ go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
 
 The corpus is not in this repository: it is reports of real servers. The lab ([docs/lab.md](docs/lab.md))
 uses only servers we run ourselves. Only scan servers you are allowed to scan.
+
+## Security vulnerabilities
+
+Report vulnerabilities privately through
+[GitHub Security Advisories](https://github.com/chieftools/testssl.go/security/advisories/new), see
+[SECURITY.md](.github/SECURITY.md). testssl.go does not currently run a bug bounty program.
 
 ## Credits and license
 

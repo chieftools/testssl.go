@@ -1,15 +1,26 @@
-# Keeps Go, the Go modules and the pinned actions on their latest versions.
 version: 2
 updates:
   - package-ecosystem: gomod
-    directory: /
+    directory: "/"
     schedule:
-      interval: weekly
+      time: "10:00"
+      interval: monthly
+      timezone: Europe/Amsterdam
+    labels:
+      - ":link: dependencies"
   - package-ecosystem: github-actions
-    directory: /
+    directory: "/.github/workflows"
     schedule:
-      interval: weekly
+      time: "10:00"
+      interval: monthly
+      timezone: Europe/Amsterdam
+    labels:
+      - ":link: dependencies"
   - package-ecosystem: docker
-    directory: /
+    directory: "/"
     schedule:
-      interval: weekly
+      time: "10:00"
+      interval: monthly
+      timezone: Europe/Amsterdam
+    labels:
+      - ":link: dependencies"
