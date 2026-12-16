@@ -9,6 +9,8 @@ Unreleased section, then move them into a versioned section with
 
 ## [Unreleased]
 
+## [0.1.1]
+
 ### Fixed
 
 - The TLS 1.3 early data (0-RTT) check sends its HTTP request on the connection that gets the session, as testssl.sh does. Servers that only send session tickets along with an answer, like Cloudflare's, got `early_data` "check failed (no session data)" instead of testssl.sh's "No early data".
@@ -25,5 +27,6 @@ Unreleased section, then move them into a versioned section with
 
 - Servers that only speak SSLv3 are not supported yet: testssl-go ends the report with a `scanProblem` there.
 
-[Unreleased]: https://github.com/chieftools/testssl.go/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/chieftools/testssl.go/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/chieftools/testssl.go/releases/tag/v0.1.1
 [0.1.0]: https://github.com/chieftools/testssl.go/releases/tag/v0.1.0
