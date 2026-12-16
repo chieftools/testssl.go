@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // Options say whose page it is.
@@ -93,7 +93,7 @@ func (p *page) header(r *report.Report, o Options) {
 	if !o.AsTestsslSh {
 		name = "testssl.go"
 		comment = "<!-- This file was created with testssl.go " + reserved(o.Version) + ", based on testssl.sh " +
-			upstream.Version + " " + upstream.ShortCommit() + ". https://github.com/chieftools/testssl.go -->\n"
+			upstream.Version + " " + upstream.ShortCommit() + ". https://go.chief.tools/testssl.go -->\n"
 	}
 	p.raw("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n" +
 		"<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n" +
@@ -126,7 +126,7 @@ func (p *page) header(r *report.Report, o Options) {
 		p.out(" version ")
 		p.bold(o.Version)
 		p.out(" from ")
-		p.boldURL("https://github.com/chieftools/testssl.go")
+		p.boldURL("https://go.chief.tools/testssl.go")
 		p.ln()
 		p.out("  based on ")
 		p.bold("testssl.sh")
@@ -144,7 +144,7 @@ func (p *page) header(r *report.Report, o Options) {
 	if o.AsTestsslSh {
 		p.boldURL("https://testssl.sh/bugs/")
 	} else {
-		p.boldURL("https://github.com/chieftools/testssl.go/issues")
+		p.boldURL("https://go.chief.tools/testssl.go/issues")
 	}
 	p.ln()
 	p.bold(line)

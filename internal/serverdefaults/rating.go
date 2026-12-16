@@ -5,7 +5,7 @@
 package serverdefaults
 
 import (
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // Cap is a grade cap certificate_info sets (set_grade_cap).

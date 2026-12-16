@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // TestHTTPGoServer sends testssl.sh's request over TLS 1.3, and over TLS 1.2, 1.1 and 1.0 with each kind of

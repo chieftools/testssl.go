@@ -13,12 +13,12 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/chieftools/testssl.go/internal/cipherlists"
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/fs"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/internal/cipherlists"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/fs"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
 )
 
 const (

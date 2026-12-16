@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // TestLab replays the answers of the lab's raw HTTPS server (docs/lab.md): testdata/lab/<case>.raw is what the

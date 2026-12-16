@@ -10,9 +10,9 @@ import (
 	"encoding/asn1"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
 )
 
 // run_server_defaults fetches the server's certificates with one handshake per kind of key: up to seven

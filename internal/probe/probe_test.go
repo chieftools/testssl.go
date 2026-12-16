@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/internal/testcert"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/testcert"
 )
 
 // goServer runs a crypto/tls server on localhost and returns its address.

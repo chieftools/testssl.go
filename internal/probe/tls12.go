@@ -27,8 +27,8 @@ import (
 
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // Some of run_server_defaults' answers need a completed TLS 1.2 handshake: the session ticket (it comes

@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // HTTPOptions are the parts of testssl.sh's HTTP request that come from its command line.

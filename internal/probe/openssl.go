@@ -9,7 +9,7 @@ import (
 	"encoding/binary"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // testssl.sh offers the cipher suites its OpenSSL supports with `openssl s_client`, and only the others

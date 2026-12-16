@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 func scanReport(serverDefaults, headers []report.Finding) *report.Report {

@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/crypto/ocsp"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 var (

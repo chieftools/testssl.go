@@ -18,9 +18,9 @@ import (
 
 	"github.com/quic-go/quic-go"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/internal/testcert"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/testcert"
 )
 
 // protocolsScan runs Ciphers, then Protocols, against addr and returns the connections Protocols made.

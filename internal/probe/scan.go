@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // Target is the server a scan connects to: Addr is "ip:port", SNI the name sent (empty for none).

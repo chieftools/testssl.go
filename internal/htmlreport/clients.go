@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chieftools/testssl.go/internal/clientsim"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/clientsim"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 func init() {

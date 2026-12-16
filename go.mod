@@ -1,4 +1,4 @@
-module github.com/chieftools/testssl.go
+module go.chief.tools/testssl.go
 
 go 1.27.4
 

@@ -7,7 +7,7 @@
 // These files are the part of testssl.sh that is data rather than logic: the cipher suite mapping, the client
 // handshakes for the client simulation, curves, well-known DH primes and the CA stores. Keeping them byte for byte
 // identical to upstream is how testssl.go stays in sync with what testssl.sh tests: update them with
-// scripts/sync-upstream.sh, which also copies the script itself and CREDITS.md and regenerates the cipher lists.
+// bin/sync-upstream.sh, which also copies the script itself and CREDITS.md and regenerates the cipher lists.
 package upstream
 
 import (

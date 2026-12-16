@@ -24,8 +24,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // volatilePairs are the IDs whose text can change between two scans minutes apart.

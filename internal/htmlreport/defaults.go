@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 func init() {

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // winshockWait bounds the request, which curl makes without a timeout.

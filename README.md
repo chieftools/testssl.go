@@ -30,7 +30,7 @@ docker run --rm -v "$PWD:/output" -e DAYS2WARN1=14 -e DAYS2WARN2=7 ghcr.io/chief
 The image is built from every commit to `main`: `latest` follows `main`, `sha-<commit>` stays on one commit,
 and release tags `vX.Y.Z` get `X.Y.Z` and `X.Y`. It holds only the static binary (about 12 MB, `FROM scratch`)
 and runs as an unprivileged user; mount a directory that user can write to. To build it yourself:
-`go install github.com/chieftools/testssl.go/cmd/testssl-go@latest`, or `docker build .`.
+`go install go.chief.tools/testssl.go/cmd/testssl-go@latest`, or `docker build .`.
 
 testssl-go takes testssl.sh's options for that one run and refuses all others, so nothing silently scans
 differently: `--jsonfile-pretty`, `--htmlfile`, `--overwrite`, `--assume-http`, `--hints`, `--openssl-timeout`,

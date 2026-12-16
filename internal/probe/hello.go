@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // Version bytes of Hello.Version, testssl.sh's tls_low_byte.

@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // Kx is the key exchange of a simulated handshake.

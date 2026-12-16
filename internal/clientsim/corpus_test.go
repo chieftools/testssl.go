@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/clientsim"
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/clientsim"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // TestCorpus replays the clients of every 3.3dev report in $TESTSSL_CORPUS with testssl.sh's answers

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // Protocol is an SSL/TLS protocol version.

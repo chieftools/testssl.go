@@ -7,8 +7,8 @@ package clientsim
 import (
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // Clients are the clients run_client_simulation simulates for a service: the current ones whose service is

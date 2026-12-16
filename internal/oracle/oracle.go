@@ -16,13 +16,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/clientsim"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/clientsim"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/internal/rating"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/rating"
 )
 
 var (

@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ocsp"
 
-	"github.com/chieftools/testssl.go/internal/testcert"
+	"go.chief.tools/testssl.go/internal/testcert"
 )
 
 func TestStapleVerdict(t *testing.T) {

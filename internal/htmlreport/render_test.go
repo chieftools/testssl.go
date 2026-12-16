@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 func loadReport(t *testing.T, path string) *report.Report {
@@ -75,12 +75,12 @@ func TestRenderTestsslGo(t *testing.T) {
 	page := b.String()
 	for _, want := range []string{
 		"<!-- This file was created with testssl.go v1.2.3, based on testssl.sh " + upstream.Version + " " +
-			upstream.ShortCommit() + ". https://github.com/chieftools/testssl.go -->",
+			upstream.ShortCommit() + ". https://go.chief.tools/testssl.go -->",
 		"<title>testssl.go</title>",
 		`<span style="font-weight:bold;">testssl.go</span> version <span style="font-weight:bold;">v1.2.3</span>`,
 		`  based on <span style="font-weight:bold;">testssl.sh</span> version <span style="font-weight:bold;">` +
 			upstream.Version + `</span> (<span style="color:#71767a;">` + upstream.ShortCommit() + `</span>) from `,
-		"https://github.com/chieftools/testssl.go/issues",
+		"https://go.chief.tools/testssl.go/issues",
 		"  Using <i>OpenSSL 1.0.2-bad (Mar 28 2025)</i>  [~179 ciphers]",
 		`<span style="font-weight:bold;"> Overall Grade                </span>`,
 	} {

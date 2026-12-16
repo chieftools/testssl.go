@@ -8,9 +8,9 @@ import (
 	"io"
 	"runtime/debug"
 
-	"github.com/chieftools/testssl.go/internal/htmlreport"
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/htmlreport"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // writeHTML writes the page testssl.sh's --htmlfile would, rendered from the JSON report just written, so the

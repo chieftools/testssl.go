@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 func TestRobotPadded(t *testing.T) {

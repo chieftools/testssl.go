@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // Options are testssl.sh's settings that change the section.

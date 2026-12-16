@@ -10,8 +10,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // the challenge of testssl.sh's SSLv2 hello

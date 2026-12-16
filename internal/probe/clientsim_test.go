@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/clientsim"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/internal/testcert"
+	"go.chief.tools/testssl.go/internal/clientsim"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/testcert"
 )
 
 func TestSimHello(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
 )
 
 var ticketLifetime = regexp.MustCompile(`^valid for (\d+) seconds`)

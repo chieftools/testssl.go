@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // The rest of run_server_defaults after the certificates: determine_tls_extensions, determine_cert_compression,

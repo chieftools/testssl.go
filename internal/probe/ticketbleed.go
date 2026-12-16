@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // run_ticketbleed gets a session ticket with s_client, then sends up to three fixed ClientHellos with it

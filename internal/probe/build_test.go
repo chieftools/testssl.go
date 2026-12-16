@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // The TLS 1.3 groups of prepare_tls_clienthello for a reply that is decrypted: "all+" offers only what

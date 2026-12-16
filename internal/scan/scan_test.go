@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/headers"
-	"github.com/chieftools/testssl.go/internal/ossl"
-	"github.com/chieftools/testssl.go/internal/probe"
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
-	"github.com/chieftools/testssl.go/internal/testcert"
+	"go.chief.tools/testssl.go/internal/headers"
+	"go.chief.tools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/probe"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/internal/testcert"
 )
 
 type recorder struct {

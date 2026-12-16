@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/clientsim"
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/clientsim"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // run_client_simulation replays the recorded ClientHello of each simulated client (client_simulation_sockets)

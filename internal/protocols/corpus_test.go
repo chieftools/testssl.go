@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/protocols"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/protocols"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // TestCorpus derives the protocols and pretest sections of every 3.3dev report in $TESTSSL_CORPUS and

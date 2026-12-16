@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/rating"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/rating"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // TestCorpus rates every report in $TESTSSL_CORPUS and requires the result of testssl.sh, see docs/corpus.md.

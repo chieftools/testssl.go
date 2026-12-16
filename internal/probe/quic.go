@@ -14,7 +14,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 // quicWait is QUIC_WAIT, how long sub_quic lets `s_client -quic` run before it kills it.

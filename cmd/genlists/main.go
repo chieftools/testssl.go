@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/ciphers"
 )
 
 // header is the license header of every Go file.

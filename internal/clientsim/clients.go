@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // Client is one simulated client.

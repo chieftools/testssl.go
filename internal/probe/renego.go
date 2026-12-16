@@ -13,8 +13,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // run_renego makes two s_client connections with the same hello (-legacy_renegotiation, which 1.0.2 gets

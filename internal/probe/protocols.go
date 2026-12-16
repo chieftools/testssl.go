@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/protocols"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/protocols"
 )
 
 // Protocols measures what run_protocols, run_npn, run_alpn and determine_sizelimitbug find beyond the

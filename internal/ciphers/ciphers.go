@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // Cipher is one line of cipher-mapping.txt.

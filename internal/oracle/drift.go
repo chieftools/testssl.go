@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // drift lists finding texts that changed in testssl.sh after Cert Chief's reports were made. Upgrade

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/ciphers"
 )
 
 // Reply is what a server answered to a ClientHello.

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/testcert"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/testcert"
 )
 
 var now = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)

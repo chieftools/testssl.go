@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // storeNames are the root stores of etc/*.pem in the order bash's glob lists them.

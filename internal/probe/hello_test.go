@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // parsedHello is what's needed to rebuild a captured ClientHello.

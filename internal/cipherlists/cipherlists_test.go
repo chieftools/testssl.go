@@ -7,7 +7,7 @@ package cipherlists
 import (
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 func server(offered []model.Protocol, ciphers ...model.OfferedCipher) *model.Server {

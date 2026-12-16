@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/internal/vulns"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/vulns"
 )
 
 // TestCorpus derives the vulnerabilities section of every report in $TESTSSL_CORPUS and compares it with

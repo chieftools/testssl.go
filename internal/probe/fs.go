@@ -16,10 +16,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	fsec "github.com/chieftools/testssl.go/internal/fs"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	fsec "go.chief.tools/testssl.go/internal/fs"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // The rest of run_fs: which ECDHE curves and KEMs, which RFC 7919 groups and which signature algorithms the

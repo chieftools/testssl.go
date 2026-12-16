@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/ciphers"
 )
 
 // Hello is what matters of a client's ClientHello for predicting the negotiation. testssl.sh replays the

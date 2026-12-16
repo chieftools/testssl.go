@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/ciphers"
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ciphers"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // run_robot sends, on a handshake with testssl.sh's own hello of RSA key transport suites, a

@@ -19,7 +19,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 // testssl.sh's TLS 1.3 key shares are static: TLS13_PUBLIC_KEY_SHARES in its hellos, TLS13_KEY_SHARES the

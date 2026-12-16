@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/fs"
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/fs"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // upstream commit e86b7844 (2026-12-03) made run_fs report KEMs and curves also when there are none. Cert

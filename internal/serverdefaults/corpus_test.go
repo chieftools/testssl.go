@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
 )
 
 // Reports from before 2026-12-04 were made by older 3.3dev commits that lack TLS_misses_extension_23 or

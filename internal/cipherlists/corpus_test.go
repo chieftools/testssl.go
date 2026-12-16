@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/cipherlists"
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/cipherlists"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // TestCorpus derives the cipher categories of every report in $TESTSSL_CORPUS and compares them with

@@ -5,8 +5,8 @@
 package cipherlists
 
 import (
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // category is one call of sub_cipherlists(): the finding ID suffix, the severity class ($4) and the lists.

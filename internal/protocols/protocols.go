@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // ALPNProtocols is ALPN_PROTOs: run_alpn offers each alone, in this order.

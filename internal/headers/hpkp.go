@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chieftools/testssl.go/upstream"
+	"go.chief.tools/testssl.go/upstream"
 )
 
 var (

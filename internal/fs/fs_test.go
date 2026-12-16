@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/model"
 )
 
 func server(offered []model.Protocol, ciphers map[model.Protocol][]string) *model.Server {

@@ -22,16 +22,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chieftools/testssl.go/internal/cipherlists"
-	"github.com/chieftools/testssl.go/internal/clientsim"
-	"github.com/chieftools/testssl.go/internal/fs"
-	"github.com/chieftools/testssl.go/internal/oracle"
-	"github.com/chieftools/testssl.go/internal/preferences"
-	"github.com/chieftools/testssl.go/internal/protocols"
-	"github.com/chieftools/testssl.go/internal/rating"
-	"github.com/chieftools/testssl.go/internal/report"
-	"github.com/chieftools/testssl.go/internal/serverdefaults"
-	"github.com/chieftools/testssl.go/internal/vulns"
+	"go.chief.tools/testssl.go/internal/cipherlists"
+	"go.chief.tools/testssl.go/internal/clientsim"
+	"go.chief.tools/testssl.go/internal/fs"
+	"go.chief.tools/testssl.go/internal/oracle"
+	"go.chief.tools/testssl.go/internal/preferences"
+	"go.chief.tools/testssl.go/internal/protocols"
+	"go.chief.tools/testssl.go/internal/rating"
+	"go.chief.tools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/serverdefaults"
+	"go.chief.tools/testssl.go/internal/vulns"
 )
 
 func main() {

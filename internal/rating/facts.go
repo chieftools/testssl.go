@@ -7,8 +7,8 @@ package rating
 import (
 	"strings"
 
-	"github.com/chieftools/testssl.go/internal/model"
-	"github.com/chieftools/testssl.go/internal/report"
+	"go.chief.tools/testssl.go/internal/model"
+	"go.chief.tools/testssl.go/internal/report"
 )
 
 // Facts records what the rating takes from the vulnerabilities section: testssl.sh sets the grade caps of

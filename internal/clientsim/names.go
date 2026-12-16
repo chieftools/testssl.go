@@ -4,7 +4,7 @@
 
 package clientsim
 
-import "github.com/chieftools/testssl.go/internal/model"
+import "go.chief.tools/testssl.go/internal/model"
 
 var versions = map[uint16]model.Protocol{
 	0x0300: model.SSLv3, 0x0301: model.TLS10, 0x0302: model.TLS11, 0x0303: model.TLS12, 0x0304: model.TLS13,

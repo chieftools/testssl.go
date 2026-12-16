@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chieftools/testssl.go/internal/ossl"
+	"go.chief.tools/testssl.go/internal/ossl"
 )
 
 // labTicket is the ticket of the lab's ticketsrv: n bytes, the last replaced by tail.
