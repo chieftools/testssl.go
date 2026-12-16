@@ -3,3 +3,7 @@
 /probecheck
 /corpus/
 *.json.gz
+# Local agent notes (ignored by git through the global ignore file, which the build stage does not have)
+AGENTS.md
+CLAUDE.md
+/.claude/

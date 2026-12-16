@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# A pushed tag vX.Y.Z (bin/release.sh) publishes a GitHub release: binaries for Linux and macOS with their
+# license and credits, SHA256SUMS, build provenance attestations, and the tag's changelog section as release
+# notes. CI publishes the image tags X.Y.Z and X.Y for the same tag.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Get version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tags must use the vX.Y.Z format."
+            exit 1
+          fi
+          printf 'RELEASE_VERSION=%s\n' "${VERSION}" >> "${GITHUB_ENV}"
+
+      # A tag push does not wait for CI, so test the release commit here
+      - name: Run tests
+        run: go test -count=1 ./...
+
+      # Outside the checkout: a new file in it would mark the build as modified and drop the tag's version
+      - name: Build binaries
+        run: |
+          DIST="${RUNNER_TEMP}/dist"
+          mkdir -p "${DIST}"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            name="testssl-go_${RELEASE_VERSION}_${os}_${arch}"
+            mkdir -p "${DIST}/${name}"
+            CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" \
+              go build -trimpath -ldflags='-s -w' -o "${DIST}/${name}/testssl-go" ./cmd/testssl-go
+            cp LICENSE README.md CHANGELOG.md upstream/CREDITS.md "${DIST}/${name}/"
+            tar -C "${DIST}" -czf "${DIST}/${name}.tar.gz" "${name}"
+          done
+          (cd "${DIST}" && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Check the version stamp
+        run: |
+          binary="${RUNNER_TEMP}/dist/testssl-go_${RELEASE_VERSION}_linux_amd64/testssl-go"
+          got="$(go version -m "${binary}" | awk '$1 == "mod" { print $3 }')"
+          if [ "${got}" != "v${RELEASE_VERSION}" ]; then
+            echo "::error::The binary's version is ${got}, expected v${RELEASE_VERSION}."
+            exit 1
+          fi
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/dist/*.tar.gz
+
+      - name: Prepare release notes
+        run: |
+          notes="${RUNNER_TEMP}/release-notes.md"
+          bin/changelog-section.sh "${RELEASE_VERSION}" > "${notes}"
+          {
+            printf '\n\n---\n\n'
+            printf 'Image: `ghcr.io/chieftools/testssl.go:%s` · ' "${RELEASE_VERSION}"
+            printf 'verify a download with `gh attestation verify <file> --repo chieftools/testssl.go` · '
+            printf '[usage](https://github.com/chieftools/testssl.go#usage) · '
+            printf '[credits and license](https://github.com/chieftools/testssl.go#credits-and-license)\n'
+          } >> "${notes}"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag \
+            --title "${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/release-notes.md" \
+            "${RUNNER_TEMP}"/dist/*.tar.gz "${RUNNER_TEMP}/dist/SHA256SUMS"

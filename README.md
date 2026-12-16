@@ -29,8 +29,10 @@ docker run --rm -v "$PWD:/output" -e DAYS2WARN1=14 -e DAYS2WARN2=7 ghcr.io/chief
 
 The image is built from every commit to `main`: `latest` follows `main`, `sha-<commit>` stays on one commit,
 and release tags `vX.Y.Z` get `X.Y.Z` and `X.Y`. It holds only the static binary (about 12 MB, `FROM scratch`)
-and runs as an unprivileged user; mount a directory that user can write to. To build it yourself:
-`go install go.chief.tools/testssl.go/cmd/testssl-go@latest`, or `docker build .`.
+and runs as an unprivileged user; mount a directory that user can write to. Every
+[release](https://github.com/chieftools/testssl.go/releases) also has the binary for Linux and macOS (amd64 and
+arm64), with SHA256SUMS and build provenance (`gh attestation verify <file> --repo chieftools/testssl.go`). To
+build it yourself: `go install go.chief.tools/testssl.go/cmd/testssl-go@latest`, or `docker build .`.
 
 testssl-go takes testssl.sh's options for that one run and refuses all others, so nothing silently scans
 differently: `--jsonfile-pretty`, `--htmlfile`, `--overwrite`, `--assume-http`, `--hints`, `--openssl-timeout`,
@@ -62,7 +64,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 - [`upstream/`](upstream) holds testssl.sh's files unchanged, from the commit in
   [`upstream/COMMIT`](upstream/COMMIT): the script, [`CREDITS.md`](upstream/CREDITS.md), and the data files
   testssl-go embeds from `etc/` (cipher mapping, client handshakes, curves, DH primes, CA stores).
-- [`scripts/sync-upstream.sh`](scripts/sync-upstream.sh) copies them from a testssl.sh commit and regenerates
+- [`bin/sync-upstream.sh`](bin/sync-upstream.sh) copies them from a testssl.sh commit and regenerates
   the cipher lists that `cmd/genlists` extracts from the script (`internal/*/lists_gen.go`), so an upstream
   change to a list shows up as a diff. CI runs it for the commit in `upstream/COMMIT` and fails if anything
   in `upstream/` differs from testssl.sh's files. (It is a copy rather than a git submodule because the Go
@@ -97,7 +99,8 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `cmd/probecheck` | scan a lab server and compare the model with a testssl.sh report of it |
 | `cmd/hellolog` | lab proxy: counts connections and logs every ClientHello |
 | `cmd/genlists` | generate Go from the cipher lists in `upstream/testssl.sh` |
-| `scripts/sync-upstream.sh` | update `upstream/` from a testssl.sh commit |
+| `bin/sync-upstream.sh` | update `upstream/` from a testssl.sh commit |
+| `bin/release.sh` | release a version: changelog, signed tag, push |
 
 ## Development
 
@@ -114,6 +117,13 @@ go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
 
 The corpus is not in this repository: it is reports of real servers. The lab ([docs/lab.md](docs/lab.md))
 uses only servers we run ourselves. Only scan servers you are allowed to scan.
+
+## Releases
+
+Changes go in the Unreleased section of [CHANGELOG.md](CHANGELOG.md). `bin/release.sh X.Y.Z` moves them under
+the version, commits, and creates the signed tag `vX.Y.Z` (`--push` pushes `main` and the tag). The tag
+publishes the GitHub release with its changelog section as notes and the binaries
+(`.github/workflows/release.yml`), and the image tags `X.Y.Z` and `X.Y` (`.github/workflows/ci.yml`).
 
 ## Security vulnerabilities
 

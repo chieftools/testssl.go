@@ -4,8 +4,8 @@
 # Copies testssl.sh, its CREDITS.md and the data files testssl.go embeds from one testssl.sh commit into
 # upstream/, records that commit in upstream/COMMIT and regenerates the cipher lists taken from the script.
 #
-#   scripts/sync-upstream.sh 3.3dev      update to the head of a branch, or to a full commit hash
-#   scripts/sync-upstream.sh             copy the commit in upstream/COMMIT again; CI runs this and fails on
+#   bin/sync-upstream.sh 3.3dev      update to the head of a branch, or to a full commit hash
+#   bin/sync-upstream.sh             copy the commit in upstream/COMMIT again; CI runs this and fails on
 #                                        any difference, so upstream/ is always testssl.sh's files unchanged
 #
 # Only the files already in upstream/etc are copied: add a new one by hand first.

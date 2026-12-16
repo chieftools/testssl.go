@@ -64,7 +64,7 @@ jobs:
         run: |
           # Copies upstream/ again from the commit in upstream/COMMIT and regenerates the lists taken from it:
           # anything that changes is not testssl.sh's file, or a generated list that wasn't regenerated
-          scripts/sync-upstream.sh
+          bin/sync-upstream.sh
           if [ -n "$(git status --porcelain)" ]; then
             echo "upstream/ or a generated list differs from testssl.sh at $(cut -d' ' -f1 upstream/COMMIT):"
             git status --porcelain
@@ -83,9 +83,11 @@ jobs:
       packages: write
 
     steps:
+      # All history and tags, so a release image's binary carries the tag's version
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Docker Buildx
