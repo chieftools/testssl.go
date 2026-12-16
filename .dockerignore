@@ -3,4 +3,3 @@
 /probecheck
 /corpus/
 *.json.gz
-internal/probe/renego_lab_test.go

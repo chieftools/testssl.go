@@ -275,9 +275,9 @@ Each is ported faithfully, with a comment where it lives:
    vulnerable, the "inconclusive" cipher order note, the temporary file of a failed HTTP request, the
    HttpOnly count (below), and production pages' dropped last list entry (below).
 4. **Shadow mode** (in progress, docs/shadow.md): for a share of Cert Chief's scans, scan the same IP
-   address again with the testssl.go image (the `Dockerfile`) and the same options, and compare the pairs per
-   finding ID with `reportdiff -pairs`, with testssl.sh's texts upgraded (`oracle.Upgrade`) and the texts
-   that change between two scans ignored. Next: publish the image, collect pairs.
+   address again with the testssl.go image and the same options, and compare the pairs per finding ID with
+   `reportdiff -pairs`, with testssl.sh's texts upgraded (`oracle.Upgrade`) and the texts that change
+   between two scans ignored. The image is published to GHCR on every commit; next: collect pairs.
 5. **Switch** Cert Chief to testssl.go, keeping testssl.sh as a fallback.
 
 ## Decisions still open

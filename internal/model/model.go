@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package model holds what testssl.go knows about a server.
 //
 // The probe engine measures each fact once and records it here; every finding of the report, the rating

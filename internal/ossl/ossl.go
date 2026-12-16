@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package ossl describes the OpenSSL builds testssl.sh runs with, as far as its results depend on them.
 //
 // testssl.sh does much of its work with `openssl s_client`, and checks at startup what its OpenSSL can do

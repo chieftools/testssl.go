@@ -1,9 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package upstream embeds the data files of testssl.sh, copied verbatim from the commit in COMMIT.
 //
 // These files are the part of testssl.sh that is data rather than logic: the cipher suite mapping, the client
 // handshakes for the client simulation, curves, well-known DH primes and the CA stores. Keeping them byte for byte
-// identical to upstream is how testssl.go stays in sync with what testssl.sh tests: update them by copying `etc/`
-// from a newer 3.3dev commit and updating COMMIT.
+// identical to upstream is how testssl.go stays in sync with what testssl.sh tests: update them with
+// scripts/sync-upstream.sh, which also copies the script itself and CREDITS.md and regenerates the cipher lists.
 package upstream
 
 import (

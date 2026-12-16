@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package protocols derives the protocols section of testssl.sh's report (run_protocols, run_npn, run_alpn)
 // and its pretest (pre_128cipher) from the model.
 package protocols

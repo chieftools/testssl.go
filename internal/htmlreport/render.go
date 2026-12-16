@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package htmlreport renders a report as testssl.sh's --htmlfile does: its screen output in HTML, colors
 // included. The page is built from the JSON findings alone, so it shows exactly what the report says.
 package htmlreport

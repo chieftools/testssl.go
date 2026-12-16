@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package preferences derives the serverPreferences section of testssl.sh's report (run_server_preference
 // with ciphers_by_strength and cipher_pref_check, in --wide mode as the JSON has it) from the model.
 package preferences

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package oracle rebuilds a model.Server from the findings of a testssl.sh report.
 //
 // This is test tooling: it lets the code that turns a model into findings (rating, derived vulnerabilities,

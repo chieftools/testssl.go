@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package probe is the only part of testssl.go that talks to the network.
 //
 // It sends the ClientHellos testssl.sh sends (Hello is a port of prepare_tls_clienthello, with the same

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package rating computes the "rating" section of the report, a port of testssl.sh's run_rating() and the
 // set_grade_cap/set_grade_warning/set_key_str_score/set_ciph_str_score calls spread over testssl.sh.
 //

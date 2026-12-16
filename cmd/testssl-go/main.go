@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Command testssl-go scans a server the way testssl.sh 3.3dev's default run does and writes the same JSON
 // report (--jsonfile-pretty). It takes the options Cert Chief passes to testssl.sh:
 //

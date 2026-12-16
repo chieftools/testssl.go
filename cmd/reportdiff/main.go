@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Command reportdiff compares JSON reports of testssl.sh and testssl-go of the same server, section by
 // section and finding by finding in order. The header (invocation, times, versions) isn't compared, nor the
 // text of the findings that depend on the moment of the scan (-volatile): only their severity is. Exit

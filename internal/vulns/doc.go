@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package vulns computes the "vulnerabilities" section of the report from the server model.
 //
 // Most checks of testssl.sh's vulnerability section only depend on which protocols and cipher suites a server

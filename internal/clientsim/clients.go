@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package clientsim holds the simulated clients of testssl.sh (etc/client-simulation.txt), works out which of
 // their hellos to replay against a server (the others follow from those that offered the same, see Simulate),
 // and writes the browserSimulations section.

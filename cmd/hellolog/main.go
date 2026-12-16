@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Command hellolog is a TCP proxy for lab tests: it forwards connections to a server and logs the first
 // record each client sends (its ClientHello) as hex, one line per connection, to compare what testssl.sh
 // and testssl.go send and how many connections each makes.

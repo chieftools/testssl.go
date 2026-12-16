@@ -10,16 +10,8 @@ fewer connections than testssl.sh, but keep the share small, and only scan serve
 
 ## Running testssl-go next to testssl.sh
 
-The `Dockerfile` builds the static binary into an image of its own (`FROM scratch`, about 12 MB), as an
-unprivileged user like testssl.sh's. Build it from a clean checkout of a commit: the binary keeps the VCS
-revision, which the report's `"version"` and the HTML banner show (a dirty tree adds `+dirty` or `-dirty`).
-
-```sh
-docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/chieftools/testssl.go:$(git rev-parse --short=12 HEAD) --push .
-```
-
-The image takes testssl.sh's options, so a shadow scan can use the same `docker run` command with only the
-image swapped. Pin it by digest, like testssl.sh's.
+The image (`ghcr.io/chieftools/testssl.go`, see the README) takes testssl.sh's options, so a shadow scan can
+use the same `docker run` command with only the image swapped. Pin it by digest, like testssl.sh's.
 
 testssl-go defaults to the bundled OpenSSL 1.0.2-bad that testssl.sh's image uses on amd64. On arm64
 testssl.sh's image uses OpenSSL 3.5.9 instead, and testssl-go follows that only with `--openssl-build 3.5.9`,

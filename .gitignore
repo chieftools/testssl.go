@@ -2,3 +2,4 @@
 /corpus/
 *.json.gz
 /testssl-go
+/probecheck

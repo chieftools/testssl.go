@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Package report reads and writes the JSON report of testssl.sh (`--jsonfile-pretty`).
 //
 // This format is the contract of testssl.go: consumers like Cert Chief read the finding IDs, severities and

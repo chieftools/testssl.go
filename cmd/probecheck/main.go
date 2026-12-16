@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Part of testssl.go, a Go translation of testssl.sh by Dirk Wetter and contributors (upstream/CREDITS.md),
+// changed by the testssl.go authors since December 2026. See README.md, "Credits and license".
+
 // Command probecheck scans a lab server with the probe engine and compares the result with a testssl.sh
 // report of the same server: the model rebuilt from it (protocols, cipher suites per protocol in order,
 // their key exchange, the cipher order), the pretest, protocols (NPN, ALPN and QUIC included) and

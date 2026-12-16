@@ -1,36 +1,46 @@
 # testssl.go
 
-A Go reimplementation of [testssl.sh](https://github.com/testssl/testssl.sh) for Cert Chief. It aims to produce
-the same JSON report as testssl.sh 3.3dev while using as few connections and as little CPU as possible: one
-static binary in which the network, not the CPU, is the bottleneck.
+A Go translation of [testssl.sh](https://github.com/testssl/testssl.sh), the TLS/SSL server scanner by Dirk
+Wetter and contributors. testssl-go scans a server and writes the same JSON report and HTML page as testssl.sh
+3.3dev, with far fewer connections and a fraction of the CPU: one static binary, no OpenSSL, no forks.
 
-**Status:** `testssl-go` scans a server and writes testssl.sh's JSON report (`--jsonfile-pretty`), byte
-for byte in the same format, with the options Cert Chief passes. On the lab servers its reports are
-identical to testssl.sh 3.3dev's with both OpenSSL builds (see [docs/lab.md](docs/lab.md)), 5 to 8 times
-faster there, with about 0.15 s of CPU per scan (testssl.sh: 47 s median in production). Every section is
-also derived from real testssl.sh reports and checked against Cert Chief's corpus
+> **testssl.go is not part of the testssl.sh project, and the testssl.sh project neither made nor endorses it.**
+> Report problems with testssl-go [here](https://github.com/chieftools/testssl.go/issues), not to testssl.sh.
+> All credit for what is tested, and how, goes to testssl.sh's authors: see [Credits and license](#credits-and-license).
+
+It was written for [Cert Chief](https://cert.chief.app), which runs testssl.sh for its TLS checks and needs
+exactly testssl.sh's results, at a lower cost.
+
+**Status:** testssl-go covers testssl.sh's default run with one set of options (below). On our lab servers its
+reports are identical to testssl.sh 3.3dev's with both OpenSSL builds testssl.sh's image uses (see
+[docs/lab.md](docs/lab.md)), 5 to 8 times faster there, with about 0.15 s of CPU per scan (testssl.sh: 47 s
+median in production). Every section is also derived from real testssl.sh reports and checked against them
 ([docs/corpus.md](docs/corpus.md)). Not done yet: servers that only speak SSLv3 (testssl-go ends with a
 `scanProblem` there). See [docs/PLAN.md](docs/PLAN.md).
 
-`--htmlfile` writes testssl.sh's HTML page (its screen output, colors included), rendered from the JSON report
-alone (`internal/htmlreport`). The banner names testssl.go and the testssl.sh version and commit it is based on;
-the rest matches testssl.sh's pages line for line on the lab, and 99.65% of the lines of 352 production pages
-(the rest is information the JSON doesn't keep, like the target of a redirect). The JSON report's `"version"`
-carries the same: `3.3dev 3bec969 testssl.go <version>`, testssl.sh's own "VERSION GIT_REL_SHORT" of the
-emulated commit, then testssl.go's version.
+## Usage
 
 ```sh
-go build ./cmd/testssl-go
-DAYS2WARN1=14 DAYS2WARN2=7 ./testssl-go --jsonfile-pretty out.json --htmlfile out.html --overwrite \
-    --assume-http --openssl-timeout 20 --user-agent 'Example/1.0' --nodns none --hints \
-    --ip 192.0.2.1 example.com:443
+docker run --rm -v "$PWD:/output" -e DAYS2WARN1=14 -e DAYS2WARN2=7 ghcr.io/chieftools/testssl.go:latest \
+    --jsonfile-pretty /output/out.json --htmlfile /output/out.html --overwrite --assume-http \
+    --openssl-timeout 20 --nodns none --hints --ip 192.0.2.1 example.com:443
 ```
 
-The `Dockerfile` builds an image of the static binary (about 12 MB) for Cert Chief's shadow mode, see
-[docs/shadow.md](docs/shadow.md).
+The image is built from every commit to `main`: `latest` follows `main`, `sha-<commit>` stays on one commit,
+and release tags `vX.Y.Z` get `X.Y.Z` and `X.Y`. It holds only the static binary (about 12 MB, `FROM scratch`)
+and runs as an unprivileged user; mount a directory that user can write to. To build it yourself:
+`go install github.com/chieftools/testssl.go/cmd/testssl-go@latest`, or `docker build .`.
 
-testssl-go makes no DNS queries, so `--nodns none` and `--ip` are required. `--openssl-build 3.5.9`
-reproduces the image's OpenSSL 3.5.9 instead of the bundled 1.0.2-bad. Other testssl.sh options are refused.
+testssl-go takes testssl.sh's options for that one run and refuses all others, so nothing silently scans
+differently: `--jsonfile-pretty`, `--htmlfile`, `--overwrite`, `--assume-http`, `--hints`, `--openssl-timeout`,
+`--socket-timeout`, `--connect-timeout`, `--user-agent`, `--ip`, `-4`, `-6` and `--nodns none` (testssl-go
+makes no DNS queries, so `--nodns none` and `--ip` are required), with `DAYS2WARN1` and `DAYS2WARN2` from the
+environment. `--openssl-build 3.5.9` reproduces testssl.sh with the image's OpenSSL 3.5.9 (as on arm64) instead
+of the bundled 1.0.2-bad (as on amd64).
+
+The JSON report's `"version"` is `3.3dev 3bec969 testssl.go <version>`: testssl.sh's version and commit that
+testssl-go follows, then its own. The HTML page's banner names both too; the rest of the page is testssl.sh's
+screen output, rendered from the JSON report alone (`internal/htmlreport`).
 
 ## How it works
 
@@ -38,21 +48,24 @@ testssl.sh runs its checks one after another, and many of them measure the same 
 the protocols, the server's key exchange. testssl.go works differently:
 
 1. **Probe**: measure every fact about the server once (protocols, ciphers and their order, groups, signature
-   algorithms, extensions, certificates, session behaviour, HTTP response) into a [model](internal/model).
-2. **Derive**: compute every finding of the report from the model. This part is pure Go without network access,
-   so it can be tested against thousands of stored testssl.sh reports.
-3. **Write**: produce testssl.sh's JSON, so Cert Chief and other consumers need no changes.
+   algorithms, extensions, certificates, session behaviour, HTTP response) into a [model](internal/model),
+   with the same ClientHellos testssl.sh and its OpenSSL send.
+2. **Derive**: compute every finding of the report from the model, as testssl.sh's code does. This part is
+   pure Go without network access, so it can be tested against thousands of stored testssl.sh reports.
+3. **Write**: produce testssl.sh's JSON, byte for byte in the same format, so its consumers need no changes.
 
 See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and the connection budget.
 
 ## Staying in sync with testssl.sh
 
-- [`upstream/etc`](upstream/etc) holds testssl.sh's data files byte for byte, from the commit in
-  [`upstream/COMMIT`](upstream/COMMIT): cipher mapping, client handshakes, curves, DH primes, CA stores.
-- [`upstream/testssl.sh`](upstream/testssl.sh) is the script of the same commit. It isn't run or embedded:
-  `go generate ./...` extracts the cipher lists and tables of the checks (cipher categories, forward secrecy,
-  vulnerabilities) from it
-  (`internal/*/lists_gen.go`), so an upstream change to a list shows up as a diff.
+- [`upstream/`](upstream) holds testssl.sh's files unchanged, from the commit in
+  [`upstream/COMMIT`](upstream/COMMIT): the script, [`CREDITS.md`](upstream/CREDITS.md), and the data files
+  testssl-go embeds from `etc/` (cipher mapping, client handshakes, curves, DH primes, CA stores).
+- [`scripts/sync-upstream.sh`](scripts/sync-upstream.sh) copies them from a testssl.sh commit and regenerates
+  the cipher lists that `cmd/genlists` extracts from the script (`internal/*/lists_gen.go`), so an upstream
+  change to a list shows up as a diff. CI runs it for the commit in `upstream/COMMIT` and fails if anything
+  in `upstream/` differs from testssl.sh's files. (It is a copy rather than a git submodule because the Go
+  tool doesn't fetch submodules, and `go install` needs the embedded files.)
 - The derive code is checked against real testssl.sh reports with `cmd/corpuscheck` and the corpus tests, see
   [docs/corpus.md](docs/corpus.md). Places where testssl.sh behaves differently than its code reads are documented
   where they are ported (search for "testssl.sh" in the comments).
@@ -61,7 +74,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 
 | Path | What |
 |---|---|
-| `upstream/` | testssl.sh's `etc/` data files (embedded) and the script itself (source of generated lists) |
+| `upstream/` | testssl.sh's files (the data files are embedded; the script is the source of generated lists) |
 | `internal/report` | reading and writing the testssl.sh JSON report, byte for byte like testssl.sh |
 | `internal/ciphers` | `cipher-mapping.txt` |
 | `internal/model` | what is known about a server |
@@ -73,15 +86,17 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan, the measurements behind it and th
 | `internal/headers` | the service detection and the HTTP header section (`headerResponse`), from the raw answer to one request |
 | `internal/clientsim` | `client-simulation.txt`, ClientHello parsing, and which clients' hellos to replay: the others follow from those that offered the same (the browserSimulations section) |
 | `internal/probe` | the network side: testssl.sh's and OpenSSL 3.5.9's ClientHellos, the reply parser, TLS 1.3 decryption with testssl.sh's static keys, a Dialer with delay and retries, and the scans |
+| `internal/htmlreport` | testssl.sh's HTML page, rendered from the JSON report |
 | `internal/testcert` | test tooling: a CA and the certificates it issues |
 | `internal/oracle` | test tooling: rebuild a model from a testssl.sh report, and upgrade old reports to current texts (`drift.go`) |
 | `internal/scan` | a whole scan: the probes in the order their facts are needed, each section as soon as it's final |
-| `cmd/testssl-go` | the command: Cert Chief's testssl.sh options, the report written as the scan goes |
+| `cmd/testssl-go` | the command |
 | `cmd/reportdiff` | compare two reports section by section, for the lab, or a directory of shadow mode pairs per finding ID ([docs/shadow.md](docs/shadow.md)) |
 | `cmd/corpuscheck` | compare derived findings with a directory of real reports |
 | `cmd/probecheck` | scan a lab server and compare the model with a testssl.sh report of it |
 | `cmd/hellolog` | lab proxy: counts connections and logs every ClientHello |
 | `cmd/genlists` | generate Go from the cipher lists in `upstream/testssl.sh` |
+| `scripts/sync-upstream.sh` | update `upstream/` from a testssl.sh commit |
 
 ## Development
 
@@ -96,7 +111,31 @@ go run ./cmd/corpuscheck -dir /path/to/reports -section vulns
 go run ./cmd/corpuscheck -dir /path/to/reports -section clientsim
 ```
 
-## License
+The corpus is not in this repository: it is reports of real servers. The lab ([docs/lab.md](docs/lab.md))
+uses only servers we run ourselves. Only scan servers you are allowed to scan.
 
-GPLv2, like testssl.sh: testssl.go ports testssl.sh's logic and embeds its data files. The client simulation
-data comes from Qualys SSL Labs under CC BY 3.0 US, see the header of `upstream/etc/client-simulation.txt`.
+## Credits and license
+
+testssl.go is a translation of [testssl.sh](https://github.com/testssl/testssl.sh) into Go: its checks, the
+order and texts of its findings, its rating and its report formats are testssl.sh's. testssl.sh is
+copyright 2007 to today Dirk Wetter, with major contributions from David Cooper and many others; see
+[`upstream/CREDITS.md`](upstream/CREDITS.md) and testssl.sh's git history. testssl.go started from testssl.sh
+3.3dev in December 2026 and follows commit
+[3bec969](https://github.com/testssl/testssl.sh/commit/3bec969f58d43888f3ce0fefffb1670ce1012f9e); the
+changes made since then are this repository's git history. The Go code is copyright 2026 the testssl.go
+authors.
+
+Like testssl.sh, testssl.go is licensed under the GNU General Public License version 2 only
+([`LICENSE`](LICENSE)). `upstream/` holds testssl.sh's own files, unchanged and under its license.
+
+Also included, through testssl.sh:
+
+- The client simulation data (`upstream/etc/client-simulation.txt`) comes from Qualys SSL Labs under
+  [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/), see the header of that file.
+- The NetScaler cookie decoding (`internal/headers`) follows testssl.sh's, which is taken from
+  [catalyst256/Netscaler-Cookie-Decryptor](https://github.com/catalyst256/Netscaler-Cookie-Decryptor) (GPLv2).
+- The CA stores in `upstream/etc` are testssl.sh's copies of the Mozilla, Apple, Microsoft, Java and Linux
+  trust stores.
+
+testssl-go uses [quic-go](https://github.com/quic-go/quic-go) (MIT) and the Go project's
+[golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) (BSD-3-Clause).
