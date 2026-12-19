@@ -373,7 +373,9 @@ func parseTicket(s *schedule, resMaster, m []byte) *Ticket {
 // compatibility unless one went before a second ClientHello, an empty Certificate if the server asked for
 // one, the Finished; then it reads session tickets until deadline and keeps the first lifetime s_client
 // prints (it prints none of 0).
-func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time, req []byte) error {
+// finish sends the client's Finished (and req, if any) and reads until deadline. With req and a ticketUntil,
+// a reply without a session ticket by deadline is read on until one comes, up to ticketUntil.
+func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time, req []byte, ticketUntil time.Time) error {
 	st := r.t13
 	s := st.sched
 	ck, err := s.trafficKeys(s.chs)
@@ -412,7 +414,18 @@ func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time, req []byte) err
 			return err
 		}
 		var hs []byte
-		r.App = readApp(c, deadline, func(hdr, body []byte) (byte, []byte, error) {
+		var ticketAt time.Time
+		until := func() time.Time {
+			switch {
+			case ticketUntil.IsZero():
+				return deadline
+			case len(r.Tickets) == 0:
+				return ticketUntil
+			}
+			// a ticket came: a second one usually follows at once
+			return later(deadline, ticketAt.Add(500*time.Millisecond))
+		}
+		r.App = readApp(c, until, func(hdr, body []byte) (byte, []byte, error) {
 			if hdr[0] != 0x17 {
 				return hdr[0], nil, nil // an alert in the clear, or a stray ChangeCipherSpec
 			}
@@ -427,6 +440,7 @@ func (r *Reply) finish(c net.Conn, ccs bool, deadline time.Time, req []byte) err
 				if hs[0] == 4 { // NewSessionTicket
 					if t := parseTicket(s, resMaster, hs[4:4+mlen]); t != nil {
 						r.Tickets = append(r.Tickets, t)
+						ticketAt = time.Now()
 					}
 				}
 				hs = hs[4+mlen:]
@@ -536,4 +550,11 @@ func inflateCertificate(msg []byte) ([]byte, error) {
 		return nil, errMalformed
 	}
 	return cert, nil
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }

@@ -494,6 +494,9 @@ func (sc *Scan) serverOrder(ctx context.Context, p model.Protocol, got []found, 
 // serverChooses reports whether the server picks the cipher suite: offered in reverse, the suites found
 // don't give the client's first choice. A single suite counts as a server choice, as in testssl.sh.
 func (sc *Scan) serverChooses(ctx context.Context, p model.Protocol, got []found) (bool, error) {
+	if p == model.TLS13 {
+		return sc.tls13Order(ctx)
+	}
 	list := codes(got)
 	if p != model.TLS13 {
 		// run_server_preference's list_fwd and list_reverse have no ChaCha20 suite, so a server that puts
@@ -519,6 +522,28 @@ func (sc *Scan) serverChooses(ctx context.Context, p model.Protocol, got []found
 	}
 	c, ok := picked(r, p, reversed)
 	return !ok || c != reversed[0], nil
+}
+
+// run_server_preference's TLS 1.3 hellos (#1163): the same suites in opposite orders, each starting with
+// suites few servers have, so a server that puts ChaCha20 first only when the client does (prioritize_chacha)
+// still shows its order. The server has an order when it picks the same suite from both.
+var (
+	tls13OrderFwd = []uint16{0xc0b5, 0xc0b4, 0x1305, 0x1304, 0x1303, 0x1302, 0x1301, 0x00c7, 0x00c6, SCSVRenegotiation}
+	tls13OrderRev = []uint16{0x00c6, 0x00c7, 0x1301, 0x1302, 0x1303, 0x1304, 0x1305, 0xc0b4, 0xc0b5, SCSVRenegotiation}
+)
+
+func (sc *Scan) tls13Order(ctx context.Context) (bool, error) {
+	var chosen [2]uint16
+	for i, list := range [][]uint16{tls13OrderFwd, tls13OrderRev} {
+		r, err := sc.send(ctx, Hello{Version: VersionTLS13, Ciphers: list, SNI: sc.Target.SNI})
+		if err != nil {
+			return false, err
+		}
+		if r.OK() && r.Version == 0x0304 {
+			chosen[i] = r.Cipher
+		}
+	}
+	return chosen[0] == chosen[1], nil
 }
 
 // prioritizesChaCha offers the first ChaCha20 suite after the first other suite of the server's order,

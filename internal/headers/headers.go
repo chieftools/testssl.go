@@ -134,7 +134,11 @@ func Service(resp *model.HTTPResponse) string {
 	if resp == nil {
 		return ""
 	}
-	h := head(Sanitize(resp.Raw))
+	raw := resp.Raw
+	if resp.OwnService {
+		raw = resp.Service
+	}
+	h := head(Sanitize(raw))
 	matchAny := func(re *regexp.Regexp) bool {
 		for _, l := range lines(h) {
 			if re.MatchString(l) {

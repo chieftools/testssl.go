@@ -71,9 +71,30 @@ func (sc *Scan) HTTP(ctx context.Context, s *model.Server, o HTTPOptions) error 
 			resp.Now -= int64(resp.Slept)
 		}
 	default:
-		return httpUnsupported(r)
+		if err := httpUnsupported(r); err != nil {
+			return err
+		}
+	}
+	if !sc.ossl().TLS13 && tls13OnlyServer(s) {
+		// service_detection: s_client can't speak TLS 1.3, so testssl.sh sends GET_REQ11 after its own TLS 1.3
+		// hello (tls_sockets "04" "$TLS13_CIPHER" "all+") and reads the first application data record
+		resp.OwnService = true
+		sr, err := sc.send(ctx, Hello{Version: VersionTLS13, Ciphers: tls13CipherList, Mode: "all+",
+			SNI: sc.Target.SNI, Request: httpRequest(o)})
+		if err != nil {
+			return err
+		}
+		if sr.App != nil {
+			resp.Service = sr.App.Data[:sr.App.First]
+		}
 	}
 	return nil
+}
+
+// tls13OnlyServer is TLS13_ONLY: TLS 1.3 offered and no lower protocol known to be offered.
+func tls13OnlyServer(s *model.Server) bool {
+	return s.Offers(model.TLS13) && !s.Offers(model.TLS12) && !s.Offers(model.TLS11) &&
+		!s.Offers(model.TLS10) && !s.Offers(model.SSLv3)
 }
 
 // httpExchange sends req as `s_client $OPTIMAL_PROTO -quiet -ign_eof` does with it on stdin, and reads the

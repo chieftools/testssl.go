@@ -130,9 +130,14 @@ type OpenSSLHello struct {
 	// Request is written once the handshake is done, as s_client does with what it reads from stdin; the
 	// answer goes into the reply's App. TLS 1.3 with Complete, TLS 1.2 through handshake12Hello.
 	Request []byte
+	// TicketWait: with Request, an answer without a session ticket after HEADER_MAXSLEEP is read on until one
+	// comes or the server closes, up to TicketWait from the start (`s_client -sess_out -ign_eof` reads until
+	// the server closes, and some servers send their tickets only with the answer).
+	TicketWait time.Duration
 }
 
-func (h OpenSSLHello) request() []byte { return h.Request }
+func (h OpenSSLHello) request() []byte           { return h.Request }
+func (h OpenSSLHello) ticketWait() time.Duration { return h.TicketWait }
 
 // buildHello is an s_client hello, sent by the scan's OpenSSL unless it names one.
 type buildHello interface {

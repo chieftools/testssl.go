@@ -49,6 +49,9 @@ type Hello struct {
 	// Build is testssl.sh's OpenSSL, which decides the groups of a hello whose reply is decrypted (it
 	// derives the key); Scan.send sets the scan's.
 	Build *ossl.Build
+	// Request, for a TLS 1.3 hello whose reply is decrypted, is sent after the handshake is finished, as
+	// tls_sockets with close_connection=false followed by send_app_data and receive_app_data does.
+	Request []byte
 }
 
 func (h Hello) withBuild(b *ossl.Build) ClientHello {

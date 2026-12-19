@@ -431,6 +431,10 @@ func (sc *Scan) resume13(ctx context.Context, t *Ticket, noTicket bool) (model.V
 // with the request as early data. s_client only sends early data when the ticket allows it, so a ticket
 // without the early_data extension needs no second handshake. The session is one of the tickets the
 // resumption tests got.
+// earlyDataWait bounds how long the early data check reads the answer of a server that sends no session
+// ticket before it: OPENSSL2's s_client has no timeout and reads until the server closes.
+const earlyDataWait = 60 * time.Second
+
 func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 	switch {
 	case !s.SessionIDs:
@@ -448,9 +452,11 @@ func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 	noEarly := model.Verdict{Severity: "OK", Finding: "No early data"}
 	// s_client -tls1_3 of $OPENSSL, or of OPENSSL2 when that has no TLS 1.3; s_client_options adds
 	// -ciphersuites with all TLS 1.3 suites only for an $OPENSSL with them, else OPENSSL2 offers its defaults
-	b, suites := sc.ossl(), osslTLS13Only
+	// s_client reads the answer until the server closes: $OPENSSL within --openssl-timeout, OPENSSL2 without
+	// a limit (earlyDataWait here)
+	b, suites, wait := sc.ossl(), osslTLS13Only, sc.D.Timeout
 	if !b.TLS13 {
-		b, suites = b.TLS13Build(), osslTLS13Default
+		b, suites, wait = b.TLS13Build(), osslTLS13Default, earlyDataWait
 	}
 	host := s.Hostname
 	if host == "" {
@@ -462,7 +468,7 @@ func (sc *Scan) earlyData(ctx context.Context, s *model.Server) error {
 		// s_client sends the request it reads from stdin and, with -ign_eof, reads until the server closes:
 		// some servers (Cloudflare's) send their tickets only with the answer, none after the handshake alone
 		r, err := sc.send(ctx, OpenSSLHello{Version: VersionTLS13, Ciphers: suites, SNI: sc.Target.SNI, Complete: true, Build: b,
-			Request: request})
+			Request: request, TicketWait: wait})
 		if err != nil {
 			return err
 		}

@@ -80,7 +80,9 @@ var errNoHello = errors.New("probe: nothing to offer in the hello")
 // decrypter is a hello whose TLS 1.3 reply is decrypted (testssl.sh's "all" modes).
 type decrypter interface{ decrypts() bool }
 
-func (h Hello) decrypts() bool { return h.Version >= VersionTLS13 && strings.Contains(h.Mode, "all") }
+func (h Hello) decrypts() bool  { return h.Version >= VersionTLS13 && strings.Contains(h.Mode, "all") }
+func (h Hello) completes() bool { return h.Request != nil }
+func (h Hello) request() []byte { return h.Request }
 
 // completer is a hello whose TLS 1.3 handshake is finished, to get a session ticket.
 type completer interface{ completes() bool }
@@ -89,6 +91,10 @@ type completer interface{ completes() bool }
 type completer12 interface {
 	complete12(c net.Conn, r *Reply, ch []byte)
 }
+
+// ticketWaiter is a hello with a request whose answer is read on, past HEADER_MAXSLEEP, until a session
+// ticket comes.
+type ticketWaiter interface{ ticketWait() time.Duration }
 
 // resumer is a hello that may offer a TLS 1.3 PSK and send early data after it.
 type resumer interface {
@@ -187,10 +193,14 @@ func (d *Dialer) hello(ctx context.Context, addr string, h ClientHello) (*Reply,
 			if rq, ok := h.(requester); ok {
 				req = rq.request()
 			}
+			var until time.Time
+			if tw, ok := h.(ticketWaiter); ok && tw.ticketWait() > 0 {
+				until = start.Add(tw.ticketWait())
+			}
 			if req != nil {
-				r.finish(c, !r.Retried, start.Add(httpWait), req)
+				r.finish(c, !r.Retried, start.Add(httpWait), req, until)
 			} else {
-				r.finish(c, !r.Retried, time.Now().Add(ticketWait), nil) // no ticket is a result too
+				r.finish(c, !r.Retried, time.Now().Add(ticketWait), nil, time.Time{}) // no ticket is a result too
 			}
 		}
 	}

@@ -321,6 +321,11 @@ func (s *Server) Offers(p Protocol) bool { return s.Protocols[p] == Offered }
 type HTTPResponse struct {
 	// Path is the request's path (URL_PATH).
 	Path string
+	// OwnService: service_detection didn't use s_client but testssl.sh's own TLS 1.3 hello (a TLS 1.3-only
+	// server and an OpenSSL without TLS 1.3), whose answer, the first application data record only, is
+	// Service. Otherwise service_detection read the same answer as run_http_header, Raw.
+	OwnService bool
+	Service    []byte
 	// Raw are the bytes the server sent, decrypted; empty when the handshake failed or nothing came.
 	Raw []byte
 	// Now is NOW_TIME, the local time (Unix seconds) the answer was complete. When the server didn't close

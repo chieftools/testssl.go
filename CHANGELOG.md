@@ -9,6 +9,14 @@ Unreleased section, then move them into a versioned section with
 
 ## [Unreleased]
 
+### Fixed
+
+- Whether a server has a TLS 1.3 cipher order is decided with testssl.sh's two hellos, which start with suites few servers have. A server that puts ChaCha20 first when the client does (like Fastly's) got `cipher_order-tls1_3` "NOT a cipher order configured" and its suites in the wrong order, where testssl.sh found "server -- server prioritizes ChaCha ciphers when preferred by clients".
+- On a TLS 1.3-only server, the service is detected with testssl.sh's own TLS 1.3 hello when its OpenSSL (1.0.2-bad) can't speak TLS 1.3, as testssl.sh does. `service` was "Couldn't determine service -- ASSUME_HTTP set" instead of "HTTP".
+- The TLS 1.3 early data check reads the answer until a session ticket comes or the server closes, as `s_client` does, rather than for at most 5 seconds. Servers that send their tickets with a slow answer (Cloudflare in front of a slow origin) got "check failed (no session data)" instead of "No early data".
+- The QUIC check ignores every ICMP error, as OpenSSL's QUIC client does, not only "port unreachable". Behind Docker's NAT, a firewall's rejection reaches the socket as "no route to host" (IPv4) or "permission denied" (IPv6), and QUIC was "not offered (but UDP connection succeeded)" instead of "not offered".
+- The QUIC check uses zero-length connection IDs, as OpenSSL's QUIC client does. Google Cloud's load balancers close a rejected connection with packets to an empty connection ID, which were dropped: QUIC was "not offered" instead of "not offered (but UDP connection succeeded)".
+
 ## [0.1.1]
 
 ### Fixed

@@ -364,6 +364,8 @@ func distinguishedNames(b []byte) [][]byte {
 // the connection or the wait ended.
 type AppData struct {
 	Data []byte
+	// First is the length of the first application data record in Data (receive_app_data's first_block_only).
+	First int
 	// End is when the server closed the connection, or when the wait ended (TimedOut).
 	End      time.Time
 	TimedOut bool
@@ -377,12 +379,14 @@ type requester interface{ request() []byte }
 const httpWait = 5 * time.Second
 
 // readApp reads records with open until the server closes the connection or sends an alert, or the
-// deadline passes, collecting the application data.
-func readApp(c net.Conn, deadline time.Time, open func(hdr, body []byte) (byte, []byte, error), onHandshake func([]byte)) *AppData {
-	c.SetReadDeadline(deadline)
+// deadline passes (asked before each record), collecting the application data.
+func readApp(c net.Conn, deadline func() time.Time, open func(hdr, body []byte) (byte, []byte, error), onHandshake func([]byte)) *AppData {
 	app := &AppData{}
 	hdr := make([]byte, 5)
+	var last time.Time
 	for {
+		last = deadline()
+		c.SetReadDeadline(last)
 		if _, err := io.ReadFull(c, hdr); err != nil {
 			var ne net.Error
 			app.TimedOut = errors.As(err, &ne) && ne.Timeout()
@@ -409,12 +413,15 @@ func readApp(c net.Conn, deadline time.Time, open func(hdr, body []byte) (byte, 
 			onHandshake(pt)
 		}
 		if typ == 0x17 {
+			if len(app.Data) == 0 {
+				app.First = len(pt)
+			}
 			app.Data = append(app.Data, pt...)
 		}
 	}
 	app.End = time.Now()
 	if app.TimedOut {
-		app.End = deadline
+		app.End = last
 	}
 	return app
 }

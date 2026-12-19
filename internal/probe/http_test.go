@@ -82,3 +82,38 @@ func TestHTTPGoServer(t *testing.T) {
 		})
 	}
 }
+
+// TestHTTPOwnServiceTLS13Only: with an OpenSSL without TLS 1.3, s_client can't connect to a TLS 1.3-only
+// server, so run_http_header gets nothing, but service_detection sends its request after testssl.sh's own
+// TLS 1.3 hello and keeps the first application data record of the answer.
+func TestHTTPOwnServiceTLS13Only(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("<html>" + strings.Repeat("x", 40000) + "</html>"))
+	}))
+	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
+	srv.StartTLS()
+	defer srv.Close()
+	for _, tc := range []struct {
+		build *ossl.Build
+		own   bool
+	}{{ossl.Bad102, true}, {ossl.OpenSSL35, false}} {
+		sc := &Scan{D: NewDialer(), Target: Target{Addr: srv.Listener.Addr().String(), SNI: "example.com"}, OpenSSL: tc.build}
+		s := &model.Server{Protocols: map[model.Protocol]model.Offer{model.TLS13: model.Offered, model.TLS12: model.NotOffered}}
+		if err := sc.HTTP(context.Background(), s, HTTPOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		resp := s.HTTP
+		if resp.OwnService != tc.own {
+			t.Fatalf("%s: own service %v", tc.build.Version, resp.OwnService)
+		}
+		if !tc.own {
+			continue
+		}
+		if len(resp.Raw) != 0 || !bytes.HasPrefix(resp.Service, []byte("HTTP/1.1 200 OK\r\n")) || len(resp.Service) > 1<<14 {
+			t.Errorf("raw %d bytes, service %d bytes %.40q", len(resp.Raw), len(resp.Service), resp.Service)
+		}
+		if sc.D.Conns() != 2 {
+			t.Errorf("%d connections", sc.D.Conns())
+		}
+	}
+}

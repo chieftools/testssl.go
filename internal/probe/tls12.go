@@ -24,6 +24,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
 
@@ -271,7 +272,7 @@ func (h handshake12Hello) complete12(c net.Conn, r *Reply, ch []byte) {
 	if _, err := c.Write(f.w.seal(0x17, h.Request)); err != nil {
 		return
 	}
-	r.App = readApp(c, r.started.Add(httpWait), f.rd.open, nil)
+	r.App = readApp(c, func() time.Time { return r.started.Add(httpWait) }, f.rd.open, nil)
 }
 
 // flight12 is the client's answer to the server flight of a TLS 1.0 to 1.2 handshake, and the record
