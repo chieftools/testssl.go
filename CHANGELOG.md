@@ -9,6 +9,8 @@ Unreleased section, then move them into a versioned section with
 
 ## [Unreleased]
 
+## [0.1.2]
+
 ### Fixed
 
 - Whether a server has a TLS 1.3 cipher order is decided with testssl.sh's two hellos, which start with suites few servers have. A server that puts ChaCha20 first when the client does (like Fastly's) got `cipher_order-tls1_3` "NOT a cipher order configured" and its suites in the wrong order, where testssl.sh found "server -- server prioritizes ChaCha ciphers when preferred by clients".
@@ -35,6 +37,7 @@ Unreleased section, then move them into a versioned section with
 
 - Servers that only speak SSLv3 are not supported yet: testssl-go ends the report with a `scanProblem` there.
 
-[Unreleased]: https://github.com/chieftools/testssl.go/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/chieftools/testssl.go/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/chieftools/testssl.go/releases/tag/v0.1.2
 [0.1.1]: https://github.com/chieftools/testssl.go/releases/tag/v0.1.1
 [0.1.0]: https://github.com/chieftools/testssl.go/releases/tag/v0.1.0
