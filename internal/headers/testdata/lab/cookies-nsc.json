@@ -10,7 +10,7 @@
           "at"          : "orbstack:/usr/bin/openssl",
           "version"     : "3.3dev ",
           "openssl"     : "OpenSSL 3.5.9 from Wed Sep 30 07:09:33 2026",
-          "startTime"   : "1796634365",
+          "startTime"   : "1797762087",
           "scanResult"  : [
                             {
                                 "id"           : "DNS_HTTPS_rrecord",
@@ -59,7 +59,7 @@
                            },{
                                 "id"           : "HTTP_headerTime",
                                 "severity"     : "INFO",
-                                "finding"      : "1796634369"
+                                "finding"      : "1797762091"
                            },{
                                 "id"           : "HSTS",
                                 "severity"     : "LOW",
@@ -87,7 +87,7 @@
                            },{
                                 "id"           : "cookie_httponly",
                                 "severity"     : "INFO",
-                                "finding"      : "0/5 at '/cookies-nsc' marked as HttpOnly"
+                                "finding"      : "1/5 at '/cookies-nsc' marked as HttpOnly"
                            },{
                                 "id"           : "cookie_netscaler",
                                 "severity"     : "LOW",

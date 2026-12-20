@@ -764,8 +764,10 @@ func (st *state) runRPBanner() {
 var (
 	reSetCookie   = regexp.MustCompile(`(?i)^Set-Cookie`)
 	reCookieField = regexp.MustCompile(`[Ss][Ee][Tt]-[Cc][Oo][Oo][Kk][Ii][Ee]:`)
-	reSecure      = regexp.MustCompile(`(?i)secure`)
-	reHttpOnly    = regexp.MustCompile(`(?i)httponly`)
+	// The attribute at its position, with a value (RFC 6265 ignores it); a CR only before the end of the
+	// line, as sanitze_http_header keeps CRLF.
+	reSecure   = regexp.MustCompile(`(?i);[ \t]*secure[ \t]*(=[^;\r]*)?([ \t]*;|[ \t]*\r?$)`)
+	reHttpOnly = regexp.MustCompile(`(?i);[ \t]*httponly[ \t]*(=[^;\r]*)?([ \t]*;|[ \t]*\r?$)`)
 )
 
 // runCookieFlags is run_cookie_flags, with the F5 and NetScaler cookie checks.
@@ -804,8 +806,7 @@ func (st *state) runCookieFlags() {
 	if n == httpOnly {
 		st.add("cookie_httponly", "OK", "All ("+nn+")"+at+" marked as HttpOnly"+msg)
 	} else {
-		// testssl.sh prints the number of secure cookies here
-		st.add("cookie_httponly", "INFO", ns+"/"+nn+at+" marked as HttpOnly"+msg)
+		st.add("cookie_httponly", "INFO", strconv.Itoa(httpOnly)+"/"+nn+at+" marked as HttpOnly"+msg)
 	}
 	var all []string
 	for _, l := range found {

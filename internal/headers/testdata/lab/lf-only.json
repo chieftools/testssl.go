@@ -10,7 +10,7 @@
           "at"          : "orbstack:/usr/bin/openssl",
           "version"     : "3.3dev ",
           "openssl"     : "OpenSSL 3.5.9 from Wed Sep 30 07:09:33 2026",
-          "startTime"   : "1796634393",
+          "startTime"   : "1797762101",
           "scanResult"  : [
                             {
                                 "id"           : "DNS_HTTPS_rrecord",
@@ -55,7 +55,7 @@
                            },{
                                 "id"           : "HTTP_clock_skew",
                                 "severity"     : "INFO",
-                                "finding"      : "-661 seconds from localtime"
+                                "finding"      : "-1128369 seconds from localtime"
                            },{
                                 "id"           : "HTTP_headerTime",
                                 "severity"     : "INFO",
@@ -87,7 +87,7 @@
                            },{
                                 "id"           : "cookie_httponly",
                                 "severity"     : "INFO",
-                                "finding"      : "1/1 at '/lf-only' marked as HttpOnly"
+                                "finding"      : "0/1 at '/lf-only' marked as HttpOnly"
                            },{
                                 "id"           : "X-Frame-Options",
                                 "severity"     : "OK",
