@@ -83,8 +83,8 @@ func (p *page) protocols(sr *report.ScanResult, fs []report.Finding) {
 		if f.Finding == "not offered" {
 			p.outln("not offered")
 		} else {
-			// run_alpn's JSON finding runs the protocols together; the screen separates them, in ALPN_PROTOs
-			// order, h2 included
+			// run_alpn's JSON finding leaves out h2, which the screen shows with the others, in ALPN_PROTOs
+			// order
 			got := f.Finding
 			first := true
 			for _, proto := range alpnProtos {

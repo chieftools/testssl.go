@@ -194,18 +194,18 @@ func Findings(s *model.Server) []report.Finding {
 		add("NPN", "INFO", "please check manually, server response was ambiguous ...")
 	}
 
-	// run_alpn: h2 gets its own finding, the others are concatenated without a separator
-	var others string
+	// run_alpn: h2 gets its own finding, the others are joined by ", "
+	var others []string
 	for _, p := range s.ALPN {
 		if p == "h2" {
 			add("ALPN_HTTP2", "OK", p)
 		} else {
-			others += p
+			others = append(others, p)
 		}
 	}
 	switch {
-	case others != "":
-		add("ALPN", "INFO", others)
+	case len(others) > 0:
+		add("ALPN", "INFO", strings.Join(others, ", "))
 	case len(s.ALPN) == 0:
 		add("ALPN", "INFO", "not offered")
 	}

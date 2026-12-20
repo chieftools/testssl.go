@@ -403,11 +403,12 @@ func readProtocolAnswers(s *model.Server, sr *report.ScanResult) {
 		s.ALPN = append(s.ALPN, "h2")
 	}
 	if f, ok := sr.Get("protocols", "ALPN"); ok && f.Finding != "not offered" {
+		// joined by ", " since testssl.sh's bf98fb1e, run together before
 		rest := f.Finding
 		for _, p := range alpnProtocols {
 			if strings.HasPrefix(rest, p) {
 				s.ALPN = append(s.ALPN, p)
-				rest = rest[len(p):]
+				rest = strings.TrimPrefix(rest[len(p):], ", ")
 			}
 		}
 	}
