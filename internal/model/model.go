@@ -238,9 +238,11 @@ type Server struct {
 	// ("session ticket/#35"), sorted by number.
 	Extensions []string
 
-	// Hostname is the name certificates are matched against (testssl.sh's NODE), ScanTime when the
-	// certificates were checked (for expiry).
+	// Hostname is the name certificates are matched against (testssl.sh's NODE), URI the target as given on
+	// the command line (URI; the DNS CAA check looks at it), ScanTime when the certificates were checked
+	// (for expiry).
 	Hostname string
+	URI      string
 	ScanTime time.Time
 
 	// SessionTicket: the server issued a session ticket, with a lifetime hint of TicketLifetime seconds.

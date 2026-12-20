@@ -48,8 +48,10 @@ backends answer the cipher enumeration and the FS check differently, and the bro
 
 Server defaults: older 3.3dev commits had no `TLS_misses_extension_23` (added in 52ffa956) and still ran
 the CAA lookup (`DNS_CAArecord` "check skipped as instructed", since Cert Chief passes `--nodns none`); the
-lookup has been dead since e0c0a665, see docs/PLAN.md. Those two account for 1,305 of the 1,320 differences
-over all reports. The other 15: 7 broken scans that are off in other sections too (OCSP stapling that
+lookup was dead from e0c0a665 to 3bb3be22, see docs/PLAN.md. Those two account for 1,305 of the 1,320
+differences over all reports, counted while testssl.go followed 3bec969. Since it follows 3bb3be22, which runs
+the lookup again, it's the other way round: reports of e0c0a665 to 3bb3be22 differ in `DNS_CAArecord` for
+every URI with letters. The other 15: 7 broken scans that are off in other sections too (OCSP stapling that
 testssl.sh itself calls "not sure what's going on here", no early_data finding), 4 servers with failed TLS
 1.3 detection in testssl.sh (certificate compression probed although TLS 1.3 counted as not offered), 2
 expiry counts a day apart (testssl.go takes the report's start time as "now"), 1 Java store older than

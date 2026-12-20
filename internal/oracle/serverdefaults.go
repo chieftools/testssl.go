@@ -21,7 +21,8 @@ var ticketLifetime = regexp.MustCompile(`^valid for (\d+) seconds`)
 
 // readServerDefaults reads the facts behind run_server_defaults that aren't per certificate.
 func readServerDefaults(s *model.Server, sr *report.ScanResult) {
-	s.Hostname = sr.TargetHost
+	// The report doesn't keep the URI; the host stands in for it, which only the DNS CAA check looks at.
+	s.Hostname, s.URI = sr.TargetHost, sr.TargetHost
 	if sec, err := strconv.ParseInt(sr.StartTime, 10, 64); err == nil {
 		s.ScanTime = time.Unix(sec, 0).UTC()
 	}

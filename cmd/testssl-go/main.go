@@ -234,7 +234,7 @@ func run(ctx context.Context, o *options, stdout io.Writer) error {
 		d.Timeout = o.timeout
 	}
 	_, scanErr := scan.Run(ctx, d, scan.Options{
-		Addr: net.JoinHostPort(o.ip, port), Host: host, OpenSSL: o.build,
+		Addr: net.JoinHostPort(o.ip, port), Host: host, URI: o.uri, OpenSSL: o.build,
 		HTTP:     probe.HTTPOptions{Path: path, Host: host, UserAgent: o.userAgent},
 		Headers:  headers.Options{AssumeHTTP: o.assumeHTTP},
 		Defaults: opt, Now: start,

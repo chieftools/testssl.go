@@ -220,8 +220,17 @@ func certInfo(s *model.Server, mc *model.Cert, n, total int, opt Options, r *Cer
 		add("cert_mustStapleExtension", "HIGH", "extension detected but no OCSP stapling provided")
 	}
 
-	// the CAA lookup is guarded by a test of an integer local that is always 0, so it never runs
-	add("DNS_CAArecord", "INFO", "not checked IP address scan, no domain to query")
+	// The CAA lookup is skipped for a URI without letters (an IP address), except for a few public resolvers.
+	// Otherwise get_caa_rrecord returns nothing under --nodns, the only mode testssl.go has.
+	uri := s.URI
+	if _, after, ok := strings.Cut(uri, "//"); ok { // ${URI#*//}
+		uri = after
+	}
+	if !hasLetter.MatchString(uri) && !caaAvoidComplaints.MatchString(uri) {
+		add("DNS_CAArecord", "INFO", "not checked IP address scan, no domain to query")
+	} else {
+		add("DNS_CAArecord", "INFO", "check skipped as instructed")
+	}
 
 	ct := mc.CTSource
 	if bytes.Contains(mc.StapleDER, oidOCSPSCTDER) {
@@ -459,6 +468,12 @@ var evPolicies = map[string]bool{
 	"2.16.840.1.114412.2.1": true, "2.16.578.1.26.1.3.3": true, "1.3.6.1.4.1.17326.10.14.2.1.2": true,
 	"1.3.6.1.4.1.17326.10.8.12.1.2": true, "1.3.6.1.4.1.38064.1.3.1.4": true, "1.3.6.1.4.1.13177.10.1.3.10": true,
 }
+
+var (
+	hasLetter = regexp.MustCompile(`[a-zA-Z]`)
+	// certificate_info's avoid_complaints: public resolvers whose CAA records are looked up anyway
+	caaAvoidComplaints = regexp.MustCompile(`^(1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$`)
+)
 
 var evIssuer = regexp.MustCompile(`Extended Validation|Extended Validated|EV SSL|EV CA|EV TLS`)
 

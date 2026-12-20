@@ -32,6 +32,8 @@ type Options struct {
 	// Addr is "ip:port" (IPv6 in brackets), Host the URI's host name: testssl.sh's NODE, sent as the server
 	// name and in the Host header, and what certificates are matched against.
 	Addr, Host string
+	// URI is the target as given on the command line, Host when empty.
+	URI string
 	// OpenSSL is the build whose behaviour to reproduce, nil for ossl.Default.
 	OpenSSL *ossl.Build
 	// HTTP are the request's path and user agent.
@@ -57,7 +59,10 @@ type Sink interface {
 // probe.ErrProbeUnsupported: the report would differ from testssl.sh's.
 func Run(ctx context.Context, d *probe.Dialer, o Options, out Sink) (*model.Server, error) {
 	sc := &probe.Scan{D: d, Target: probe.Target{Addr: o.Addr, SNI: o.Host}, OpenSSL: o.OpenSSL}
-	s := &model.Server{Hostname: o.Host, ScanTime: o.Now, OpenSSL: o.OpenSSL.Or()}
+	s := &model.Server{Hostname: o.Host, URI: o.URI, ScanTime: o.Now, OpenSSL: o.OpenSSL.Or()}
+	if s.URI == "" {
+		s.URI = o.Host
+	}
 	if s.ScanTime.IsZero() {
 		s.ScanTime = time.Now()
 	}

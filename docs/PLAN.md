@@ -104,10 +104,10 @@ Each is ported faithfully, with a comment where it lives:
 - The TLS 1.3-only text of CRIME reads "TLS 1.3eonly" (typo kept, the report has to match).
 - run_fs counts no 3DES cipher as forward secret (it excludes RFC names containing "DES"), and its signature
   algorithm finding for TLS 1.2 or 1.3 is CRITICAL with an empty list when the probe found nothing.
-- certificate_info never queries CAA records: since e0c0a665 the lookup is guarded by a test of `$tmp`, which
-  is an integer local that is always 0 there (the code was copied from the HTTPS RR check, which sets `tmp`
-  from the URI first). `DNS_CAArecord` always reads "not checked IP address scan, no domain to query". Worth a
-  small upstream fix.
+- From e0c0a665 to 3bb3be22, certificate_info never queried CAA records: the lookup was guarded by a test of
+  `$tmp`, an integer local that is always 0 there, and `DNS_CAArecord` always read "not checked IP address
+  scan, no domain to query". 3bb3be22 (testssl.sh #3285) sets `tmp` from the URI again, so with `--nodns
+  none` a URI with letters gets "check skipped as instructed" once more.
 - `cert_caIssuers` can't say "selfsigned": it compares the issuer CN with the CN from `get_cn_from_cert`,
   which ends in a space.
 - `cert_extlifeSpan`'s 825 day rule can't be reached, the 398 day rule before it already matches.

@@ -35,7 +35,7 @@ func leafTemplate() *x509.Certificate {
 func server() *model.Server {
 	s := &model.Server{
 		Protocols: map[model.Protocol]model.Offer{model.TLS12: model.Offered, model.TLS13: model.Offered},
-		Service:   "HTTP", Hostname: "www.example.com", ScanTime: now,
+		Service:   "HTTP", Hostname: "www.example.com", URI: "www.example.com", ScanTime: now,
 		Extensions:    []string{"server name/#0", "extended main secret/#23", "session ticket/#35"},
 		SessionTicket: true, TicketLifetime: 7200, SessionIDs: true, CertCompression: "none", ClientAuth: "none",
 		Probes: map[string]model.Verdict{
@@ -138,7 +138,7 @@ func TestCertificate(t *testing.T) {
 		"cert_revocation":             "HIGH Neither CRL nor OCSP URI provided",
 		"OCSP_stapling":               "INFO not offered",
 		"cert_mustStapleExtension":    "INFO --",
-		"DNS_CAArecord":               "INFO not checked IP address scan, no domain to query",
+		"DNS_CAArecord":               "INFO check skipped as instructed",
 		"certificate_transparency":    "INFO --",
 		"certs_countServer":           "INFO 1",
 		"certs_list_ordering_problem": "INFO no",
@@ -159,6 +159,31 @@ func TestCertificate(t *testing.T) {
 		"cert_trust":          "OK Ok via SAN and CN (SNI mandatory)",
 		"cert_trust_wildcard": "-",
 	})
+}
+
+// certificate_info skips the CAA lookup for a URI without letters, unless it's one of a few public resolvers;
+// with --nodns, the lookup itself finds nothing.
+func TestCAARecord(t *testing.T) {
+	ca := testCA(t)
+	key := testcert.ECKey(t)
+	skipped, ip := "INFO check skipped as instructed", "INFO not checked IP address scan, no domain to query"
+	for _, tc := range []struct{ uri, want string }{
+		{"www.example.com", skipped},
+		{"https://www.example.com:8443/path", skipped},
+		{"192.0.2.1", ip},
+		{"https://192.0.2.1:8443", ip},
+		{"192.0.2.1/path", skipped}, // the letters of the path count
+		{"[2001:db8::1]:443", skipped},
+		{"[::1]", ip},
+		{"1.1.1.1", skipped},
+		{"https://8.8.8.8", skipped},
+		{"8.8.8.8:443", ip},
+	} {
+		s := server()
+		s.URI = tc.uri
+		s.Certs = []model.Cert{{DER: ca.Issue(t, leafTemplate(), key)}}
+		t.Run(tc.uri, func(t *testing.T) { check(t, s, map[string]string{"DNS_CAArecord": tc.want}) })
+	}
 }
 
 func TestChain(t *testing.T) {
