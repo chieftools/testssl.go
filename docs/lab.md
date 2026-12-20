@@ -289,7 +289,10 @@ up to 2 seconds, or for a fixed Date by the time between the two scans.
 
 All 52 cases are identical on TLS 1.3, and the 5 run on TLS 1.2 (CBC with HMAC-SHA1) too. testssl.go makes
 1 connection for the request. The answers and testssl.sh's reports are the golden files of
-`internal/headers/testdata/lab`, which `go test` replays without a network.
+`internal/headers/testdata/lab`, which `go test` replays without a network. The 12 cases with cookies were
+rerun with testssl.sh 3bb3be22 (2026-12-20, its new `cookie_secure` and `cookie_httponly` counts, with another
+certificate, which none of them looks at): the 5 reports that changed (cookies-f5, cookies-flags,
+cookies-nsc, full, lf-only) replaced the old ones, the other 7 were the same.
 
 Not done yet: the request on servers with only SSLv3, or with a suite outside the ones
 `internal/probe/tls12.go` implements (`probe.ErrHTTPUnsupported`); TLS 1.0 and 1.1 are done since 2026-12-09
@@ -585,6 +588,10 @@ out.
   against a fresh testssl.sh run, since `cert_expirationStatus` counts days: protolab 4 identical, protolab
   1 differs only in QUIC. All other servers unchanged with both builds.
 - **Protolab 3:** identical since 2026-12-15, against fresh testssl.sh runs (see "The 128 cipher limit").
+- **testssl.sh 3bb3be22** (2026-12-20): an s_server with an EC and an RSA certificate and ALPN h2, spdy/3.1
+  and http/1.1, scanned with Cert Chief's options by 3bb3be22's testssl.sh (mounted over the image's) and
+  testssl-go: identical reports with both builds (`ALPN` "spdy/3.1, http/1.1", `DNS_CAArecord` "check
+  skipped as instructed" for both certificates), and HTML pages that differ only in testssl-go's banner.
 
 Scan times, 4 scans at a time against s_servers that serve one connection at a time:
 

@@ -9,6 +9,14 @@ Unreleased section, then move them into a versioned section with
 
 ## [Unreleased]
 
+### Changed
+
+- testssl-go follows testssl.sh commit 3bb3be2 (2026-12-18) instead of 3bec969, so its reports change where testssl.sh's do. `DNS_CAArecord` reads "check skipped as instructed" again for every URI that contains letters, as before testssl.sh's e0c0a665; only IP address URIs keep "not checked IP address scan, no domain to query". The `ALPN` finding separates the protocols with ", " ("spdy/3.1, http/1.1" instead of "spdy/3.1http/1.1"). Cookies count as secure or HttpOnly only when the attribute itself is set, not when the word appears anywhere in the `Set-Cookie` line, and `cookie_httponly` gives the number of HttpOnly cookies instead of the number of secure ones. The HTML page no longer drops the first character of the next entry after a wrapped entry longer than the line.
+
+### Fixed
+
+- The "test failed, around line" findings of the CCS injection check give testssl.sh's current line numbers. They were one line off since the upstream update of 2026-12-07.
+
 ## [0.1.2]
 
 ### Fixed
