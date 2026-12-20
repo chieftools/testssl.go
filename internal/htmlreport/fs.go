@@ -38,10 +38,10 @@ func alignedMaxWidth(text, spaces string, maxWidth int) string {
 			}
 			i = len(line)
 			if i == maxWidth {
-				// As in bash, i counts the first space too ("${text#* }"), so the line keeps it and the first
-				// character of the next one is lost; testssl.sh's pages show that.
-				if j := strings.Index(text, " "); j >= 0 {
-					i = j + 1
+				// no space in the first maxWidth characters: up to the first space, which is skipped below
+				// like the others (unless it ends the text), or all of it
+				if j := strings.Index(text, " "); j >= 0 && j+1 < n {
+					i = j
 				} else {
 					i = n
 				}

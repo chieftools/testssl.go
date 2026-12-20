@@ -117,9 +117,11 @@ func TestAlignedMaxWidth(t *testing.T) {
 		{"short", "a b c", "a b c"},
 		{"break at the last space", word("a", 30) + " " + word("b", 30) + " c",
 			word("a", 30) + "\n" + sp + word("b", 30) + " c"},
-		// No space within the 50 columns: bash breaks after the first space and keeps it on the line, then
-		// skips one more character, so the next line loses its first one.
-		{"long word", word("a", 50) + " bcd", word("a", 50) + " \n" + sp + "cd"},
+		// No space within the 50 columns: the line ends at the first space, which is skipped (before
+		// testssl.sh's 07165db0 the line kept it and the next one lost its first character), unless the
+		// space ends the text.
+		{"long word", word("a", 50) + " bcd", word("a", 50) + "\n" + sp + "bcd"},
+		{"long word, trailing space", word("a", 50) + " ", word("a", 50) + " "},
 		{"long word without space", word("a", 60), word("a", 60)},
 	} {
 		if got := alignedMaxWidth(tc.text, sp, termWidth); got != tc.want {
