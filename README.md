@@ -41,7 +41,7 @@ makes no DNS queries, so `--nodns none` and `--ip` are required), with `DAYS2WAR
 environment. `--openssl-build 3.5.9` reproduces testssl.sh with the image's OpenSSL 3.5.9 (as on arm64) instead
 of the bundled 1.0.2-bad (as on amd64).
 
-The JSON report's `"version"` is `3.3dev 3bec969 testssl.go <version>`: testssl.sh's version and commit that
+The JSON report's `"version"` is `3.3dev 3bb3be2 testssl.go <version>`: testssl.sh's version and commit that
 testssl-go follows, then its own. The HTML page's banner names both too; the rest of the page is testssl.sh's
 screen output, rendered from the JSON report alone (`internal/htmlreport`).
 
@@ -138,7 +138,7 @@ order and texts of its findings, its rating and its report formats are testssl.s
 copyright 2007 to today Dirk Wetter, with major contributions from David Cooper and many others; see
 [`upstream/CREDITS.md`](upstream/CREDITS.md) and testssl.sh's git history. testssl.go started from testssl.sh
 3.3dev in December 2026 and follows commit
-[3bec969](https://github.com/testssl/testssl.sh/commit/3bec969f58d43888f3ce0fefffb1670ce1012f9e); the
+[3bb3be2](https://github.com/testssl/testssl.sh/commit/3bb3be2266c5248f6e5b5f179c603fa0c5885268); the
 changes made since then are this repository's git history. The Go code is copyright 2026 the testssl.go
 authors.
 

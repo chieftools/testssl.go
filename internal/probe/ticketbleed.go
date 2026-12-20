@@ -25,7 +25,7 @@ import (
 const ticketbleedWait = 5 * time.Second
 
 // ticketbleedLine is the $LINENO run_ticketbleed's "test failed" finding gives, in upstream/testssl.sh.
-const ticketbleedLine = 18379
+const ticketbleedLine = 18389
 
 // ticketbleedSID is the session ID the hello offers, and what testssl.sh looks for in the reply.
 var ticketbleedSID = []byte{0x00, 0x0b, 0xad, 0xc0, 0xde, 0x00}

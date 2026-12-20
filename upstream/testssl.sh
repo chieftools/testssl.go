@@ -128,8 +128,10 @@ declare -r SWCONTACT="dirk aet testssl dot sh"
 [[ "$VERSION" =~ dev|rc|beta|snapshot ]] && \
      SWURL="https://testssl.sh/dev/" ||
      SWURL="https://testssl.sh/"
-if git rev-parse --is-inside-work-tree &>/dev/null; then
-     declare -r GIT_REL="$(git log --format='%h %ci' -1 2>/dev/null | awk '{ print $1" "$2" "$3 }')"
+
+TESTSSL_BIN_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if git -C "$TESTSSL_BIN_DIR" rev-parse --is-inside-work-tree &>/dev/null; then
+     declare -r GIT_REL="$(git -C "$TESTSSL_BIN_DIR" log --format='%h %ci' -1 2>/dev/null | awk '{ print $1" "$2" "$3 }')"
      declare -r GIT_REL_SHORT="${GIT_REL%% *}"
      declare -r REL_DATE_TIME="${GIT_REL#* }"
      declare -r REL_DATE="${REL_DATE_TIME% *}"
@@ -195,8 +197,8 @@ declare -a ADDTL_CA_FILES_ARRAY=()         # expanded CA paths, preserving white
 
 ########### Tuning vars which cannot be set by a cmd line switch. Use instead e.g "HEADER_MAXSLEEP=10 ./testssl.sh <your_args_here>"
 #
-TESTSSL_INSTALL_DIR="${TESTSSL_INSTALL_DIR:-""}"  # If you run testssl.sh and it doesn't find it necessary file automagically set TESTSSL_INSTALL_DIR
-CA_BUNDLES_PATH="${CA_BUNDLES_PATH:-""}"          # You can have your CA stores some place else
+TESTSSL_INSTALL_DIR="${TESTSSL_INSTALL_DIR:-"$TEST_BIN_DIR"}"    # If you run testssl.sh and it doesn't find it necessary file automagically set TESTSSL_INSTALL_DIR
+CA_BUNDLES_PATH="${CA_BUNDLES_PATH:-""}"                         # You can have your CA stores some place else
 EXPERIMENTAL=${EXPERIMENTAL:-false}     # a development hook which allows us to disable code
 PROXY_WAIT=${PROXY_WAIT:-10}            # waiting at max 10 seconds for socket reply through proxy
 DNS_VIA_PROXY=${DNS_VIA_PROXY:-false}   # do DNS lookups via proxy. --ip=proxy reverses this
@@ -1793,6 +1795,8 @@ out_row_aligned_max_width() {
                     line="${text#* }"
                     i=$len-${#line}
                     [[ $i -eq 0 ]] && i=$len
+                    # Unless it ends the text, $i has to point to the space, as that is skipped below
+                    [[ $i -lt $len ]] && i=$i-1
                fi
           fi
           if ! "$first"; then
@@ -3682,6 +3686,7 @@ sub_nsc_cookie_check() {
 run_cookie_flags() {     # ARG1: Path
      local -i nr_cookies
      local -i nr_httponly nr_secure
+     local cr=$'\r'
      local negative_word
      local msg302="" msg302_=""
      local spaces="                              "
@@ -3714,27 +3719,31 @@ run_cookie_flags() {     # ARG1: Path
           else
                negative_word="NOT"
           fi
-          nr_secure=$(grep -iac secure $TMPFILE)
-          case $nr_secure in
-               0) pr_svrty_medium "$negative_word" ;;
-               [123456789]) pr_svrty_good "$nr_secure/$nr_cookies";;
-          esac
+          # Match the attribute at its position (RFC 6265 ignores Secure/HttpOnly values);
+          # one CR allowed only before EOL, as sanitze_http_header() keeps CRLF.
+          nr_secure=$(grep -aciE ";[[:blank:]]*secure[[:blank:]]*(=[^;${cr}]*)?([[:blank:]]*;|[[:blank:]]*${cr}?$)" "$TMPFILE")
+          if [[ $nr_secure -eq 0 ]]; then
+               pr_svrty_medium "$negative_word"
+          else
+               pr_svrty_good "$nr_secure/$nr_cookies"
+          fi
           out " secure, "
           if [[ $nr_cookies -eq $nr_secure ]]; then
                fileout "cookie_secure" "OK" "All ($nr_cookies) at \"$1\" marked as secure"
           else
                fileout "cookie_secure" "INFO" "$nr_secure/$nr_cookies at \"$1\" marked as secure"
           fi
-          nr_httponly=$(grep -cai httponly $TMPFILE)
-          case $nr_httponly in
-               0) pr_svrty_medium "$negative_word" ;;
-               [123456789]) pr_svrty_good "$nr_httponly/$nr_cookies";;
-          esac
+          nr_httponly=$(grep -aciE ";[[:blank:]]*httponly[[:blank:]]*(=[^;${cr}]*)?([[:blank:]]*;|[[:blank:]]*${cr}?$)" "$TMPFILE")
+          if [[ $nr_httponly -eq 0 ]]; then
+               pr_svrty_medium "$negative_word"
+          else
+               pr_svrty_good "$nr_httponly/$nr_cookies"
+          fi
           out " HttpOnly"
           if [[ $nr_cookies -eq $nr_httponly ]]; then
                fileout "cookie_httponly" "OK" "All ($nr_cookies) at \"$1\" marked as HttpOnly$msg302_"
           else
-               fileout "cookie_httponly" "INFO" "$nr_secure/$nr_cookies at \"$1\" marked as HttpOnly$msg302_"
+               fileout "cookie_httponly" "INFO" "$nr_httponly/$nr_cookies at \"$1\" marked as HttpOnly$msg302_"
           fi
           outln "$msg302"
           allcookies="$(awk '/[Ss][Ee][Tt]-[Cc][Oo][Oo][Kk][Ii][Ee]:/ { print $2 }' "$TMPFILE")"
@@ -9600,7 +9609,7 @@ certificate_info() {
      local cn_finding trustfinding trustfinding_nosni
      local cnok="OK"
      local expfinding expok="OK"
-     local -i ret=0 tmp=0
+     local -i ret=0
      local json_postfix=""                   # string to place at the end of JSON IDs when there is more than one certificate
      local jsonID=""                         # string to place at beginning of JSON IDs
      local json_rating json_msg
@@ -9618,7 +9627,6 @@ certificate_info() {
      local first=true
      local badocsp=1
      local len_cert_serial=0
-     local avoid_complaints="^(1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$"
 
      if [[ $number_of_certificates -gt 1 ]]; then
           [[ $certificate_number -eq 1 ]] && outln
@@ -10526,6 +10534,8 @@ certificate_info() {
      out "$indent"; pr_bold " OCSP must staple extension   ";
      must_staple "$json_postfix" "$provides_stapling" "$cert_txt"
 
+     local tmp="${URI#*//}"
+     local avoid_complaints="^(1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$"
      out "$indent"; pr_bold " DNS CAA RR"; out " (experimental)    "
      jsonID="DNS_CAArecord"
      if [[ ! $tmp =~ [a-zA-Z] ]] && [[ ! $tmp =~ $avoid_complaints ]]; then
@@ -10536,9 +10546,9 @@ certificate_info() {
           caa=""
           while [[ -z "$caa" ]] &&  [[ -n "$caa_node" ]]; do
                [[ $caa_node =~ '.'$ ]] || caa_node+="."     # force FQDN to prevent dig search-domain expansion
-               caa="$(get_caa_rr_record $caa_node)"
+               caa="$(get_caa_rrecord $caa_node)"
                tmp=${PIPESTATUS[@]}
-               [[ $DEBUG -ge 4 ]] && echo "get_caa_rr_record: $tmp"
+               [[ $DEBUG -ge 4 ]] && echo "get_caa_rrecord: $tmp"
                caa_node=${caa_node#*.}
           done
           if [[ -n "$caa" ]]; then
@@ -12188,7 +12198,7 @@ run_alpn() {
                     fileout "${jsonID}_HTTP2" "OK" "$proto"
                else
                     out "$proto"
-                    alpn_finding+="$proto"
+                    alpn_finding+="${alpn_finding:+, }$proto"
                fi
           fi
      done

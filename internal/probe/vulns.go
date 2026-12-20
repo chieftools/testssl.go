@@ -211,6 +211,13 @@ func (sc *Scan) ccs(ctx context.Context, s *model.Server) (model.Verdict, error)
 	return ccsVerdict(reply, timedOut), nil
 }
 
+// ccsProtocolLine and ccsOtherLine are the $LINENO of run_ccs_injection's "test failed, around line"
+// findings (no TLS version in the alert, an unexpected reply), in upstream/testssl.sh.
+const (
+	ccsProtocolLine = 18089
+	ccsOtherLine    = 18130
+)
+
 func ccsVerdict(reply []byte, timedOut bool) model.Verdict {
 	hex := fmt.Sprintf("%X", reply)
 	byte6 := ""
@@ -226,7 +233,7 @@ func ccsVerdict(reply []byte, timedOut bool) model.Verdict {
 	case strings.HasPrefix(hex, "1503"):
 		switch {
 		case len(hex) < 6 || !strings.Contains("03|02|01|00", hex[4:6]):
-			return model.Verdict{Severity: "DEBUG", Finding: "test failed, around line 18078, debug info (" + prefix(hex, 14) + ")"}
+			return model.Verdict{Severity: "DEBUG", Finding: fmt.Sprintf("test failed, around line %d, debug info (%s)", ccsProtocolLine, prefix(hex, 14))}
 		case byte6 == "15":
 			return model.Verdict{Severity: "CRITICAL", Finding: "VULNERABLE"}
 		case byte6 == "0A" || byte6 == "28":
@@ -239,7 +246,7 @@ func ccsVerdict(reply []byte, timedOut bool) model.Verdict {
 	case len(byte6) == 2 && hex[2:4] != "03":
 		return model.Verdict{Severity: "DEBUG", Finding: "test failed, probably read buffer too small (" + prefix(hex, 14) + ")"}
 	default:
-		return model.Verdict{Severity: "DEBUG", Finding: "test failed, around line 18119, debug info (" + prefix(hex, 12) + "," + byte6 + ")"}
+		return model.Verdict{Severity: "DEBUG", Finding: fmt.Sprintf("test failed, around line %d, debug info (%s,%s)", ccsOtherLine, prefix(hex, 12), byte6)}
 	}
 }
 

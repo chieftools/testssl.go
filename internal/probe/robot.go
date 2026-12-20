@@ -32,7 +32,7 @@ const (
 	robotTimeout = 1100 * time.Millisecond
 	// robotConversionLine is the $LINENO - 10 of run_robot's "Conversion of public key failed" finding, in
 	// upstream/testssl.sh.
-	robotConversionLine = 21317
+	robotConversionLine = 21327
 	robotTimedOut       = "Timeout waiting for alert"
 )
 
