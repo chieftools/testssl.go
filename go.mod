@@ -3,7 +3,7 @@ module go.chief.tools/testssl.go
 go 1.27.4
 
 require (
-	github.com/quic-go/quic-go v0.66.0
+	github.com/quic-go/quic-go v0.67.0
 	golang.org/x/crypto v0.61.0
 )
 
